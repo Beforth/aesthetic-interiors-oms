@@ -13,6 +13,7 @@ import { Table } from '../components/ui/Table';
 import { Badge } from '../components/ui/badge';
 import StatCard from '../components/ui/StatCard';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import {
   EyeIcon,
@@ -298,7 +299,7 @@ export function WebsiteLeadsPage() {
         </form>
       </Modal>
 
-      <Modal isOpen={Boolean(viewing)} onClose={() => setViewing(null)} title={viewing?.name || 'Lead details'} size="md">
+      <Drawer isOpen={Boolean(viewing)} onClose={() => setViewing(null)} title={viewing?.name || 'Lead details'} size="half">
         {viewing && (
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -337,7 +338,7 @@ export function WebsiteLeadsPage() {
             </div>
           </div>
         )}
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         isOpen={!!deleteTarget}

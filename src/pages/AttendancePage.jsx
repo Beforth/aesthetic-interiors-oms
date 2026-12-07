@@ -18,6 +18,7 @@ import Table from '../components/ui/Table';
 import Button from '../components/ui/Button';
 import Avatar from '../components/ui/Avatar';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
@@ -2547,7 +2548,7 @@ export function AttendancePage({ defaultTab }) {
 
       {/* MODAL 6: View Attendance Record Modal */}
       {viewTargetRecord && (
-        <Modal
+        <Drawer size="half"
           isOpen={!!viewTargetRecord}
           onClose={() => setViewTargetRecord(null)}
           title="Staff Attendance Punch Record"
@@ -2600,7 +2601,7 @@ export function AttendancePage({ defaultTab }) {
               </div>
             )}
           </div>
-        </Modal>
+        </Drawer>
       )}
 
       {/* Regularization Request Modal */}
@@ -2936,7 +2937,7 @@ export function AttendancePage({ defaultTab }) {
 
       {/* Attendance Request View Details Modal */}
       {selectedViewRequest && (
-        <Modal
+        <Drawer size="half"
           isOpen={!!selectedViewRequest}
           onClose={() => setSelectedViewRequest(null)}
           title="Attendance Request Details"
@@ -3082,7 +3083,7 @@ export function AttendancePage({ defaultTab }) {
               )}
             </div>
           </div>
-        </Modal>
+        </Drawer>
       )}
     </div>
   );

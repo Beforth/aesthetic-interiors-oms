@@ -30,6 +30,7 @@ import Button from '../components/ui/Button';
 import IconButton from '../components/ui/IconButton';
 import Icon from '../components/ui/Icon';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
@@ -1255,11 +1256,11 @@ export function DailyReportsPage() {
       </Modal>
 
       {/* Details View Modal with Photo Gallery & Admin Actions */}
-      <Modal
+      <Drawer
         isOpen={Boolean(viewing)}
         onClose={() => setViewing(null)}
         title="DSR Entry Details"
-        size="lg"
+        size="half"
         footer={
           <div className="flex items-center justify-between w-full">
             <div className="text-xs text-muted-foreground">
@@ -1483,7 +1484,7 @@ export function DailyReportsPage() {
             </div>
           </div>
         )}
-      </Modal>
+      </Drawer>
 
       {/* Delete Entry Modal */}
       <Modal

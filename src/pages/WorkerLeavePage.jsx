@@ -10,6 +10,7 @@ import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Pagination from '../components/ui/Pagination';
 import { EyeIcon, MailIcon, TrashIcon, UndoIcon } from '../components/ui/icons';
@@ -496,12 +497,12 @@ export function WorkerLeavePage() {
       </Modal>
 
       {/* Details */}
-      <Modal
+      <Drawer
         isOpen={Boolean(viewing)}
         onClose={() => setViewing(null)}
         title="Leave request"
         subtitle={viewing ? `${viewing.leaveType} • ${rangeText(viewing)}` : undefined}
-        size="md"
+        size="half"
         footer={
           <div className="flex items-center justify-end gap-2 w-full">
             {viewing?.status === 'pending' && (
@@ -529,7 +530,7 @@ export function WorkerLeavePage() {
             )}
           </div>
         )}
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         isOpen={Boolean(withdrawTarget)}

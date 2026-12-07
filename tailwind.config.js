@@ -107,6 +107,8 @@ export default {
         'bef-fade-out': { to: { opacity: '0' } },
         'bef-shimmer': { from: { backgroundPosition: '200% 0' }, to: { backgroundPosition: '-200% 0' } },
         'bef-toast': { from: { opacity: '0', transform: 'translateY(8px) scale(0.98)' }, to: { opacity: '1', transform: 'none' } },
+        'bef-drawer-right': { from: { transform: 'translateX(100%)' }, to: { transform: 'none' } },
+        'bef-drawer-left': { from: { transform: 'translateX(-100%)' }, to: { transform: 'none' } },
         'icon-draw': { from: { strokeDashoffset: '1px' }, to: { strokeDashoffset: '0' } },
       },
       animation: {
@@ -116,6 +118,8 @@ export default {
         'delayed-in': 'bef-fade-in var(--dur-fast) 150ms both',
         shimmer: 'bef-shimmer 1.6s linear infinite',
         toast: 'bef-toast var(--dur-base) var(--ease-out)',
+        'drawer-in-right': 'bef-drawer-right 220ms var(--ease-out)',
+        'drawer-in-left': 'bef-drawer-left 220ms var(--ease-out)',
       },
       minHeight: {
         touch: '44px',

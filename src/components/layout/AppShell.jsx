@@ -17,10 +17,10 @@ import { WifiOffIcon } from '../ui/icons';
  */
 export function AppShell() {
   const isOnline = useOnlineStatus();
-  // A page starts fresh when the address changes or its menu item is chosen again, so a form opened inside it
-  // (Add Expense, for example) does not stay on screen. Tabs that only change "?tab=" keep the page as it is.
-  const { pathname, state } = useLocation();
-  const pageKey = `${pathname}|${state?.fresh || ''}`;
+  // A page starts fresh when the address changes, so a form opened inside it (Add Expense, for example) does not
+  // stay on screen. Tabs that only change "?tab=" keep the page as it is.
+  const { pathname } = useLocation();
+  const pageKey = pathname;
   // Lock the document to the viewport while the shell is mounted, so the
   // browser window itself can never scroll (only the content pane scrolls).
   // Any absolutely positioned stray element (e.g. an `sr-only` file input)

@@ -13,6 +13,7 @@ import StatCard from '../components/ui/StatCard';
 import Button from '../components/ui/Button';
 import Tabs from '../components/ui/Tabs';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Pagination from '../components/ui/Pagination';
 import { ClockIcon, EyeIcon, MailIcon, MapPinIcon, TrashIcon, UndoIcon, XIcon } from '../components/ui/icons';
@@ -566,7 +567,7 @@ export function WorkerAttendancePage() {
 
       {/* Record details */}
       {viewRecord && (
-        <Modal isOpen onClose={() => setViewRecord(null)} title="Attendance details" subtitle={viewRecord.date} size="md"
+        <Drawer isOpen onClose={() => setViewRecord(null)} title="Attendance details" subtitle={viewRecord.date} size="half"
           footer={<Button variant="outline" size="sm" onClick={() => setViewRecord(null)}>Close</Button>}>
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div><p className="text-muted-foreground">Status</p><p className="font-semibold text-foreground mt-0.5">{RECORD_LABELS[viewRecord.status] || viewRecord.status}</p></div>
@@ -585,12 +586,12 @@ export function WorkerAttendancePage() {
               </div>
             )}
           </div>
-        </Modal>
+        </Drawer>
       )}
 
       {/* Request details */}
       {viewRequest && (
-        <Modal isOpen onClose={() => setViewRequest(null)} title="Request details" subtitle={`${viewRequest.type} • ${viewRequest.date}`} size="md"
+        <Drawer isOpen onClose={() => setViewRequest(null)} title="Request details" subtitle={`${viewRequest.type} • ${viewRequest.date}`} size="half"
           footer={
             <div className="flex items-center justify-end gap-2 w-full">
               {String(viewRequest.status).toLowerCase() === 'pending' && (
@@ -615,7 +616,7 @@ export function WorkerAttendancePage() {
               </div>
             )}
           </div>
-        </Modal>
+        </Drawer>
       )}
 
       {/* New request */}

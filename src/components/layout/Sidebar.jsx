@@ -95,7 +95,8 @@ export function Sidebar({ onNavigate, className = '' }) {
                   label: sub.label,
                   active: isSubActive,
                   onClick: () => {
-                    navigate(sub.path, { state: { fresh: Date.now() } });
+                    // already on this page: leave it as it is instead of loading it again
+                    if (location.pathname + location.search !== sub.path) navigate(sub.path);
                     if (onNavigate) onNavigate();
                   },
                 };
@@ -111,7 +112,8 @@ export function Sidebar({ onNavigate, className = '' }) {
               active={isItemPathActive || isAnySubActive}
               items={subItemsList}
               onClick={() => {
-                navigate(item.path, { state: { fresh: Date.now() } });
+                // already on this page: leave it as it is instead of loading it again
+                if (location.pathname + location.search !== item.path) navigate(item.path);
                 if (onNavigate) onNavigate();
               }}
             />

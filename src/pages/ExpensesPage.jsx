@@ -14,6 +14,7 @@ import { usePagination } from '../hooks/usePagination';
 import PageHeader from '../components/ui/PageHeader';
 import { Button } from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Avatar from '../components/ui/Avatar';
 import Tabs from '../components/ui/Tabs';
@@ -836,7 +837,7 @@ export function ExpensesPage({ mode }) {
       {/* MODAL: VIEW ADVANCE DETAILS (reason + approval info)                 */}
       {/* ===================================================================== */}
       {viewingAdvance && (
-        <Modal
+        <Drawer size="half"
           isOpen={Boolean(viewingAdvance)}
           onClose={() => setViewingAdvance(null)}
           title="Salary Advance Details"
@@ -954,7 +955,7 @@ export function ExpensesPage({ mode }) {
               </Button>
             </div>
           </div>
-        </Modal>
+        </Drawer>
       )}
 
       {/* ===================================================================== */}
@@ -1041,7 +1042,7 @@ export function ExpensesPage({ mode }) {
       {/* MODAL: VIEW EXPENSE CLAIM DETAILS                                     */}
       {/* ===================================================================== */}
       {viewingClaim && (
-        <Modal
+        <Drawer size="half"
           isOpen={Boolean(viewingClaim)}
           onClose={() => setViewingClaim(null)}
           title="Expense Claim Details"
@@ -1132,7 +1133,7 @@ export function ExpensesPage({ mode }) {
               </Button>
             </div>
           </div>
-        </Modal>
+        </Drawer>
       )}
 
       <ConfirmDialog

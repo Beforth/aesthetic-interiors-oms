@@ -38,6 +38,7 @@ import IconButton from '../components/ui/IconButton';
 import StatusBadge from '../components/ui/StatusBadge';
 import Avatar from '../components/ui/Avatar';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Input from '../components/ui/Input';
 import Icon from '../components/ui/Icon';
@@ -810,12 +811,12 @@ export function UsersPage() {
       ) : null}
 
       {/* View User Modal */}
-      <Modal
+      <Drawer
         isOpen={Boolean(viewingUser)}
         onClose={() => setViewingUser(null)}
         title="Personnel & Client Profile"
         subtitle={`User ID: ${viewingUser?.id || ''}`}
-        size="md"
+        size="half"
         footer={
           <Button variant="outline" size="sm" onClick={() => setViewingUser(null)}>
             Close
@@ -865,7 +866,7 @@ export function UsersPage() {
             )}
           </div>
         )}
-      </Modal>
+      </Drawer>
 
       {/* Delete User Confirmation Dialog */}
       <ConfirmDialog

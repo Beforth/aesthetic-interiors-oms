@@ -4,6 +4,7 @@ import { approvalService } from '../services/approvalService';
 
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import Textarea from '../components/ui/Textarea';
 import { Badge } from '../components/ui/Badge';
 import PageHeader from '../components/ui/PageHeader';
@@ -354,12 +355,12 @@ export function ApprovalsPage() {
       {/* ══════════════════════════════════════════════════════════════════════
           MODAL: Details
       ══════════════════════════════════════════════════════════════════════ */}
-      <Modal
+      <Drawer
         isOpen={Boolean(details)}
         onClose={() => setDetails(null)}
         title={details?.title}
         subtitle={details ? `${details.kindLabel} · ${details.reference}` : undefined}
-        size="sm"
+        size="half"
         footer={
           <>
             <Button variant="outline" size="sm" onClick={() => setDetails(null)}>Close</Button>
@@ -399,7 +400,7 @@ export function ApprovalsPage() {
             ))}
           </div>
         )}
-      </Modal>
+      </Drawer>
 
       {/* ══════════════════════════════════════════════════════════════════════
           MODAL: Approve / Reject confirmation

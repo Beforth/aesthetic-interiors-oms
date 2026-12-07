@@ -13,6 +13,7 @@ import Table from '../components/ui/Table';
 import Button from '../components/ui/Button';
 import IconButton from '../components/ui/IconButton';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import Card from '../components/ui/Card';
 import StatCard from '../components/ui/StatCard';
 import Input from '../components/ui/Input';
@@ -1326,12 +1327,12 @@ export function AgenciesPage() {
 
       {/* View Agency Profile Modal (Showing 12 Stages & Products) */}
       {viewingAgency && (
-        <Modal
+        <Drawer
           isOpen={Boolean(viewingAgency)}
           onClose={() => setViewingAgency(null)}
           title={viewingAgency.name}
           subtitle={`Proprietor: ${viewingAgency.ownerName || viewingAgency.contactPerson} • ${viewingAgency.trade} Trade`}
-          size="lg"
+          size="half"
           footer={
             <>
               <Button variant="outline" size="sm" onClick={() => setViewingAgency(null)}>
@@ -1588,7 +1589,7 @@ export function AgenciesPage() {
               </div>
             </div>
           </div>
-        </Modal>
+        </Drawer>
       )}
 
       {/* Stages Detail Modal for Table row "+N more" click */}

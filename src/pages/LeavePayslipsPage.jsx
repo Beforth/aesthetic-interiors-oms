@@ -16,6 +16,7 @@ import Button from '../components/ui/Button';
 import Avatar from '../components/ui/Avatar';
 import StatusBadge from '../components/ui/StatusBadge';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import Icon from '../components/ui/Icon';
 import Pagination from '../components/ui/Pagination';
 import { CalendarDaysIcon, ClockIcon, CheckCircleIcon, ReceiptIcon } from '../components/ui/icons';
@@ -715,7 +716,7 @@ export function LeavePayslipsPage() {
 
       {/* MODAL 2: View Payslip Details & PDF (FR-HR-06) */}
       {selectedPayslip && (
-        <Modal
+        <Drawer size="half"
           isOpen={!!selectedPayslip}
           onClose={() => setSelectedPayslip(null)}
           title={`Payslip for ${selectedPayslip.employeeName} • ${selectedPayslip.month}`}
@@ -810,7 +811,7 @@ export function LeavePayslipsPage() {
               </div>
             </div>
           </div>
-        </Modal>
+        </Drawer>
       )}
 
       {/* MODAL 3: Generate Monthly Payslips */}

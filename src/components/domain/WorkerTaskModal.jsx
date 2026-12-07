@@ -5,6 +5,7 @@ import { taskService } from '../../services/taskService';
 import { validateRequired } from '../../utils/validators';
 import { cn } from '../../lib/utils';
 import Modal from '../ui/Modal';
+import Drawer from '../ui/Drawer';
 import Button from '../ui/Button';
 import Select from '../ui/Select';
 import Input from '../ui/Input';
@@ -84,12 +85,12 @@ export function WorkerTaskModal({ isOpen, onClose, projects, onCreated }) {
   };
 
   return (
-    <Modal
+    <Drawer
       isOpen={isOpen}
       onClose={close}
       title="Create Task"
       subtitle="A task for yourself"
-      size="lg"
+      size="half"
       footer={
         <div className="flex items-center justify-end gap-2 w-full">
           <Button type="button" variant="outline" size="sm" onClick={close}>
@@ -176,7 +177,7 @@ export function WorkerTaskModal({ isOpen, onClose, projects, onCreated }) {
 
         <p className="text-[11px] text-text-muted">This task is assigned to you. You can move it forward from the Tasks page.</p>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 

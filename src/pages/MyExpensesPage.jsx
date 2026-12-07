@@ -10,6 +10,7 @@ import { cn } from '../lib/utils';
 import PageHeader from '../components/ui/PageHeader';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Tabs from '../components/ui/Tabs';
 import Table from '../components/ui/Table';
@@ -302,11 +303,11 @@ export function MyExpensesPage({ mode }) {
       <AdvanceRequestModal isOpen={advanceOpen} onClose={() => setAdvanceOpen(false)} onSubmit={saveAdvance} />
 
       {/* Details */}
-      <Modal
+      <Drawer
         isOpen={Boolean(viewing)}
         onClose={() => setViewing(null)}
         title={viewing?.kind === 'claim' ? 'Expense claim' : 'Salary advance'}
-        size="sm"
+        size="half"
         footer={
           <>
             {viewing?.row.status === 'pending' && (
@@ -366,7 +367,7 @@ export function MyExpensesPage({ mode }) {
             )}
           </dl>
         )}
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         isOpen={Boolean(withdrawTarget)}

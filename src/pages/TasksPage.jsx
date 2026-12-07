@@ -19,6 +19,7 @@ import { Avatar } from '../components/ui/avatar';
 import { Badge } from '../components/ui/badge';
 import { Kanban } from '../components/ui/kanban';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import FormMultiAssigneeSelect from '../components/common/FormMultiAssigneeSelect';
 import Input from '../components/ui/Input';
 import Icon from '../components/ui/Icon';
@@ -1015,7 +1016,7 @@ export function TasksPage() {
 
       
       {/* Create Task Modal Popup */}
-      <Modal
+      <Drawer
         isOpen={isModalOpen}
         onClose={() => {
           setIsModalOpen(false);
@@ -1023,7 +1024,7 @@ export function TasksPage() {
         }}
         title="Create Task"
         subtitle="Allocate task to projects, set locations and assign staff"
-        size="lg"
+        size="half"
         footer={
           <div className="flex items-center justify-end gap-2 w-full">
             <Button
@@ -1165,7 +1166,7 @@ export function TasksPage() {
             />
           </div>
         </form>
-      </Modal>
+      </Drawer>
 
       {/* Attach Photo Modal */}
       <Modal

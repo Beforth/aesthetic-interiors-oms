@@ -21,6 +21,7 @@ import Avatar from '../components/ui/Avatar';
 import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import DataToolbar from '../components/ui/DataToolbar';
 import StatCard from '../components/ui/StatCard';
@@ -1944,12 +1945,12 @@ export function PaymentsPage({ mode }) {
         ];
 
         return (
-          <Modal
+          <Drawer
             isOpen={!!viewingReceipt}
             onClose={() => setViewingReceipt(null)}
             title={isBill ? 'Agency Payment Receipt' : 'Client Payment Receipt'}
             subtitle={isBill ? 'Subcontractor payment voucher' : 'Client payment voucher'}
-            size="md"
+            size="half"
             bodyClassName="p-0"
             footer={
               <>
@@ -2056,7 +2057,7 @@ export function PaymentsPage({ mode }) {
                 </div>
               </div>
             </div>
-          </Modal>
+          </Drawer>
         );
       })()}
 

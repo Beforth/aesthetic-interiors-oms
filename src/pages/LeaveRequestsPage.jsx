@@ -13,6 +13,7 @@ import { usePagination } from '../hooks/usePagination';
 // BefUI Components
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { Badge } from '../components/ui/badge';
 
@@ -786,7 +787,7 @@ export function LeaveRequestsPage() {
 
       {/* 5. Leave Request Details Modal (Matches user's screenshot exactly) */}
       {selectedLeaveDetails && (
-        <Modal
+        <Drawer size="half"
           isOpen={!!selectedLeaveDetails}
           onClose={() => setSelectedLeaveDetails(null)}
           title="Leave Request Details"
@@ -894,7 +895,7 @@ export function LeaveRequestsPage() {
               </button>
             </div>
           </div>
-        </Modal>
+        </Drawer>
       )}
 
       <ConfirmDialog
