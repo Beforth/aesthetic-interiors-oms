@@ -1,19 +1,8 @@
 import React, { useRef, useState } from 'react';
-import {
-  UploadIcon,
-  CameraIcon,
-  FileIcon,
-  XIcon,
-  AlertCircleIcon,
-  CheckIcon,
-  PlusIcon,
-  EyeIcon,
-  DownloadIcon,
-} from '../ui/icons';
+import { FileIcon, XIcon, AlertCircleIcon } from '../ui/icons';
 import Button from '../ui/Button';
 import Spinner from '../ui/Spinner';
 import { compressImage, formatFileSize } from '../../utils/dsr';
-import Input from '../ui/Input';
 
 /**
  * BefUI compliant attachment uploader for Daily Site Reports.
@@ -114,6 +103,18 @@ export function DsrAttachmentUploader({
     );
   };
 
+  // one pair of buttons, used in the empty box and under the files
+  const addButtons = (
+    <div className="flex items-center gap-2">
+      <Button type="button" variant="outline" size="xs" onClick={() => photoInputRef.current?.click()} disabled={disabled || processing || attachments.length >= maxFiles}>
+        + Photos
+      </Button>
+      <Button type="button" variant="outline" size="xs" onClick={() => pdfInputRef.current?.click()} disabled={disabled || processing || attachments.length >= maxFiles}>
+        + PDF
+      </Button>
+    </div>
+  );
+
   return (
     <div className="space-y-3">
       {/* Hidden file inputs with multiple support */}
@@ -145,42 +146,11 @@ export function DsrAttachmentUploader({
         onChange={(e) => handleFiles(e.target.files)}
       />
 
-      {/* Header bar with direct upload triggers */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-          <CameraIcon className="size-4 text-primary" />
-          <span>Site Photos & PDF Documents</span>
-          <span className="text-[11px] font-normal text-muted-foreground">
-            ({attachments.length}/{maxFiles})
-          </span>
-        </label>
-
-        {/* Dedicated Photo & PDF upload buttons */}
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={() => photoInputRef.current?.click()}
-            disabled={disabled || processing || attachments.length >= maxFiles}
-            className="gap-1 text-primary border-primary/30 hover:bg-primary/5"
-          >
-            <CameraIcon className="size-3 text-primary" />
-            <span>+ Add Photos</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={() => pdfInputRef.current?.click()}
-            disabled={disabled || processing || attachments.length >= maxFiles}
-            className="gap-1 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/5"
-          >
-            <FileIcon className="size-3 text-rose-500" />
-            <span>+ Upload PDF</span>
-          </Button>
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-foreground">Photos & documents</span>
+        <span className="text-[11px] text-muted-foreground">
+          {attachments.length}/{maxFiles}
+        </span>
       </div>
 
       {/* Upload Box Container with Inline Attached Items */}
@@ -202,177 +172,61 @@ export function DsrAttachmentUploader({
             </span>
           </div>
         ) : attachments.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-4 px-2 text-center">
-            <div className="flex items-center gap-2">
-              <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center text-primary border border-primary/20">
-                <CameraIcon className="size-5" />
-              </div>
-              <div className="size-10 rounded-full bg-rose-500/10 flex items-center justify-center text-rose-500 border border-rose-500/20">
-                <FileIcon className="size-5" />
-              </div>
-            </div>
-
-            <div className="space-y-0.5">
-              <p className="text-xs font-semibold text-foreground">
-                Upload multiple site photos or PDF inspection reports
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                Drag and drop files here, or choose an upload option below (up to {maxFiles} files)
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => photoInputRef.current?.click()}
-                disabled={disabled}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-primary-foreground shadow-2xs hover:bg-primary/90 transition-all cursor-pointer"
-              >
-                <CameraIcon className="size-3.5" />
-                <span>Add Multiple Photos</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => pdfInputRef.current?.click()}
-                disabled={disabled}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-card border border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 shadow-2xs transition-all cursor-pointer"
-              >
-                <FileIcon className="size-3.5 text-rose-500" />
-                <span>Upload PDF File</span>
-              </button>
-            </div>
+          <div className="flex flex-col items-center justify-center gap-2.5 py-3 text-center">
+            <p className="text-[11px] text-muted-foreground">Drop files here, or</p>
+            {addButtons}
           </div>
         ) : (
           <div className="w-full space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full">
+            {/* a tidy grid of square thumbnails: 3 a row on a phone, 4 on larger screens */}
+            <div className="grid w-full grid-cols-3 gap-2 sm:grid-cols-4">
               {attachments.map((att, idx) => {
                 const isImg = att.type?.startsWith('image/') || att.isImage;
                 const isPdf = att.isPdf || att.type === 'application/pdf' || att.name?.toLowerCase().endsWith('.pdf');
 
                 return (
-                  <div
-                    key={att.id || idx}
-                    className="rounded-lg border border-border bg-background p-2.5 shadow-2xs flex flex-col gap-2 text-left relative group hover:border-border/80 transition-colors"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      {/* Thumbnail or PDF / Document Badge */}
-                      <div className="size-13 rounded-md bg-muted border border-border shrink-0 overflow-hidden flex items-center justify-center relative">
+                  <div key={att.id || idx} className="flex min-w-0 flex-col gap-1">
+                    <div className="relative aspect-square overflow-hidden rounded-lg border border-border bg-muted">
+                      <button
+                        type="button"
+                        onClick={() => att.url && window.open(att.url, '_blank')}
+                        className="grid size-full cursor-pointer place-items-center"
+                        title={att.name}
+                      >
                         {isImg && att.url ? (
-                          <img
-                            src={att.url}
-                            alt={att.caption || att.name}
-                            className="size-full object-cover"
-                          />
-                        ) : isPdf ? (
-                          <div className="flex flex-col items-center justify-center text-rose-500 bg-rose-500/10 size-full p-1">
-                            <FileIcon className="size-5" />
-                            <span className="text-[9px] font-bold font-mono tracking-tight text-rose-600 dark:text-rose-400">
-                              PDF
-                            </span>
-                          </div>
+                          <img src={att.url} alt={att.caption || att.name} className="size-full object-cover" />
                         ) : (
-                          <div className="flex flex-col items-center justify-center text-muted-foreground p-1">
-                            <FileIcon className="size-5" />
-                            <span className="text-[9px] font-mono font-bold uppercase truncate max-w-[36px]">
-                              {att.name?.split('.').pop() || 'FILE'}
-                            </span>
-                          </div>
+                          <span className={`flex flex-col items-center gap-0.5 ${isPdf ? 'text-rose-500' : 'text-muted-foreground'}`}>
+                            <FileIcon className="size-6" />
+                            <span className="text-[9px] font-bold uppercase">{isPdf ? 'PDF' : att.name?.split('.').pop() || 'File'}</span>
+                          </span>
                         )}
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-1">
-                          <div className="min-w-0">
-                            {isPdf && (
-                              <span className="inline-block px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 mb-0.5">
-                                PDF DOCUMENT
-                              </span>
-                            )}
-                            <span className="text-xs font-semibold text-foreground truncate block" title={att.name}>
-                              {att.name}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            {att.url && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  window.open(att.url, '_blank');
-                                }}
-                                className="text-muted-foreground hover:text-foreground p-0.5 rounded transition-colors cursor-pointer"
-                                title="Open / Preview"
-                              >
-                                <EyeIcon className="size-3.5" />
-                              </button>
-                            )}
-                            {!disabled && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  removeAttachment(att.id);
-                                }}
-                                className="text-muted-foreground hover:text-destructive p-0.5 rounded transition-colors cursor-pointer"
-                                aria-label="Remove attachment"
-                                title="Remove file"
-                              >
-                                <XIcon className="size-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <span className="text-[10px] text-muted-foreground block mt-0.5">
-                          {formatFileSize(att.size)}
-                          {att.uploadedBy && ` • ${att.uploadedBy}`}
-                        </span>
-                      </div>
+                      </button>
+                      {!disabled && (
+                        <button
+                          type="button"
+                          onClick={() => removeAttachment(att.id)}
+                          className="absolute right-1 top-1 grid size-6 cursor-pointer place-items-center rounded-full bg-black/60 text-white hover:bg-destructive"
+                          aria-label="Remove attachment"
+                        >
+                          <XIcon className="size-3.5" />
+                        </button>
+                      )}
                     </div>
-
-                    {/* Caption input */}
-                    <div className="relative">
-                      <Input
-                        type="text"
-                        disabled={disabled}
-                        value={att.caption || ''}
-                        onChange={(e) => updateCaption(att.id, e.target.value)}
-                        placeholder={isPdf ? 'Add PDF note (e.g. site inspection report, drawing)...' : 'Add photo caption (e.g. ceiling framing, wiring)...'}
-                        className="w-full"
-                      />
-                    </div>
+                    <input
+                      type="text"
+                      disabled={disabled}
+                      value={att.caption || ''}
+                      onChange={(e) => updateCaption(att.id, e.target.value)}
+                      placeholder="Caption"
+                      className="h-7 w-full min-w-0 rounded-md border border-border bg-background px-2 text-[11px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring"
+                    />
                   </div>
                 );
               })}
             </div>
 
-            {attachments.length < maxFiles && (
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-2 border-t border-border/60">
-                <button
-                  type="button"
-                  onClick={() => photoInputRef.current?.click()}
-                  disabled={disabled}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer py-1 px-2.5 rounded-md hover:bg-primary/5 transition-colors"
-                >
-                  <CameraIcon className="size-3.5" />
-                  <span>+ Add More Photos</span>
-                </button>
-
-                <span className="text-border text-xs hidden sm:inline">•</span>
-
-                <button
-                  type="button"
-                  onClick={() => pdfInputRef.current?.click()}
-                  disabled={disabled}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer py-1 px-2.5 rounded-md hover:bg-rose-500/5 transition-colors"
-                >
-                  <FileIcon className="size-3.5 text-rose-500" />
-                  <span>+ Upload PDF Document</span>
-                </button>
-              </div>
-            )}
+            {attachments.length < maxFiles && <div className="flex justify-center border-t border-border/60 pt-2.5">{addButtons}</div>}
           </div>
         )}
       </div>

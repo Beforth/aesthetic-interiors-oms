@@ -131,7 +131,7 @@ export function HRWorkforceOverview({
           if (r === 'admin' || r === 'owner') dept = 'Management';
           else if (r === 'manager') dept = 'Operations';
           else if (r === 'supervisor') dept = 'Site Execution';
-          else if (r === 'worker') dept = 'Site Trade';
+          else if (r === 'employee') dept = 'Site Trade';
           else dept = 'Human Resources';
         }
         return {
@@ -188,7 +188,8 @@ export function HRWorkforceOverview({
         const reqs = await attendanceService.getRequests();
         const pendingReqs = (reqs || []).filter((r) => {
           const s = String(r.status || '').toLowerCase();
-          return s === 'pending' || s === 'pending_hr';
+          // the server marks the person's own request canDecide: false; it waits for the owner, not for them
+          return (s === 'pending' || s === 'pending_hr') && r.canDecide !== false;
         });
         formattedAtt = pendingReqs.map((r) => ({
           id: r.id,
@@ -274,6 +275,7 @@ export function HRWorkforceOverview({
       className="flex flex-col"
       bodyClassName="flex flex-1 flex-col"
       title="Leave requests"
+      collapsible
       headerAction={
         <Link to="/attendance?tab=requests" className="text-xs font-semibold text-primary hover:underline">
           View all
@@ -341,8 +343,9 @@ export function HRWorkforceOverview({
       <Card
         className="lg:col-span-2"
         title="Recent employees"
+        collapsible
         headerAction={
-          <Link to="/settings/users" className="text-xs font-semibold text-primary hover:underline">
+          <Link to="/settings/users?tab=directory" className="text-xs font-semibold text-primary hover:underline">
             Manage users
           </Link>
         }
@@ -365,7 +368,7 @@ export function HRWorkforceOverview({
           {morePeople > 0 && (
             <li>
               <Link
-                to="/settings/users"
+                to="/settings/users?tab=directory"
                 className="flex h-full min-h-16 items-center justify-center rounded-xl border border-dashed border-brand-300 p-2.5 text-[13px] font-semibold text-primary transition-colors hover:bg-brand-50"
               >
                 +{morePeople} more

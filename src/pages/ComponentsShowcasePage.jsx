@@ -913,7 +913,7 @@ export function ComponentsShowcasePage() {
                   totalCost: 4850000,
                   status: 'in progress',
                   supervisors: ['u4'],
-                  workers: ['u6'],
+                  employees: ['u6'],
                   stages: [
                     { id: '1', status: 'done' },
                     { id: '2', status: 'done' },

@@ -34,7 +34,7 @@ const writeSet = (userId, name, set) => {
 /**
  * The bell's list. Same shape as a plain `useState([...])`: `[notifications, setNotifications]`.
  *
- * - A person who only works on their own tabs (a site worker or supervisor: they punch in, but cannot see every
+ * - A person who only works on their own tabs (a site employee or supervisor: they punch in, but cannot see every
  *   project) gets their real notifications from the server: only their own attendance, leave, tasks and daily report.
  *   What they read or dismiss is remembered on this browser.
  * - Everyone else keeps the sample list passed in, exactly as before.
@@ -42,10 +42,10 @@ const writeSet = (userId, name, set) => {
 export function useNotifications(sample) {
   const { currentUser, hasPermission } = useAuth();
   // the same rule as the personal dashboard: someone who punches in but cannot see every project
-  const isWorkerView = !isDebug() && hasPermission('attendance.markOwn') && !hasPermission('projects.viewAll');
+  const isEmployeeView = !isDebug() && hasPermission('attendance.markOwn') && !hasPermission('projects.viewAll');
   const userId = String(currentUser?.id ?? '');
 
-  const [items, setItems] = useState(isWorkerView ? [] : sample);
+  const [items, setItems] = useState(isEmployeeView ? [] : sample);
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
@@ -74,7 +74,7 @@ export function useNotifications(sample) {
   }, [userId]);
 
   useEffect(() => {
-    if (!isWorkerView) return undefined;
+    if (!isEmployeeView) return undefined;
     load();
     const timer = setInterval(load, REFRESH_MS);
     window.addEventListener('focus', load);
@@ -82,14 +82,14 @@ export function useNotifications(sample) {
       clearInterval(timer);
       window.removeEventListener('focus', load);
     };
-  }, [isWorkerView, load]);
+  }, [isEmployeeView, load]);
 
-  /** Same as a state setter, and for the worker it also remembers what was read or dismissed. */
+  /** Same as a state setter, and for the employee it also remembers what was read or dismissed. */
   const update = useCallback(
     (updater) => {
       const before = itemsRef.current;
       const next = typeof updater === 'function' ? updater(before) : updater;
-      if (isWorkerView) {
+      if (isEmployeeView) {
         const read = readSet(userId, 'read');
         const dismissed = readSet(userId, 'dismissed');
         const kept = new Set(next.map((n) => n.id));
@@ -104,7 +104,7 @@ export function useNotifications(sample) {
       }
       setItems(next);
     },
-    [isWorkerView, userId]
+    [isEmployeeView, userId]
   );
 
   return [items, update];

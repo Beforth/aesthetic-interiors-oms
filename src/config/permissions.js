@@ -8,10 +8,10 @@ import { ROLES, getCustomRoles } from './roles';
  * A = ROLES.ADMIN ('owner')        -> Admin / Owner (head of the office)
  * M = ROLES.MANAGER ('manager')    -> Manager (office staff running projects)
  * S = ROLES.SUPERVISOR ('supervisor') -> Site Supervisor (person in charge on a site)
- * W = ROLES.WORKER ('worker')      -> Site Worker (craftsman / trade labour)
+ * W = ROLES.EMPLOYEE ('employee')      -> Employee (craftsman / trade labour)
  * C = ROLES.CLIENT ('client')      -> Client (homeowner / project client)
  */
-const { ADMIN: A, MANAGER: M, SUPERVISOR: S, WORKER: W, CLIENT: C } = ROLES;
+const { ADMIN: A, MANAGER: M, SUPERVISOR: S, EMPLOYEE: W, CLIENT: C } = ROLES;
 
 /**
  * Canonical System Roles for UI & Matrix Display
@@ -20,7 +20,7 @@ export const SYSTEM_ROLES = [
   { id: ROLES.ADMIN, label: 'Owner (Rohit Kumar)', hint: 'Always full access - Head of the office' },
   { id: ROLES.MANAGER, label: 'Manager (Neha Kulkarni)', hint: 'Office staff running projects & finances' },
   { id: ROLES.SUPERVISOR, label: 'Site Supervisor (Vikram Jadhav)', hint: 'Site trade oversight & daily reporting' },
-  { id: ROLES.WORKER, label: 'Site Worker (Suresh Gaikwad)', hint: 'On-site trade labour, tasks & attendance' },
+  { id: ROLES.EMPLOYEE, label: 'Employee (Suresh Gaikwad)', hint: 'On-site trade labour, tasks & attendance' },
   { id: ROLES.CLIENT, label: 'Client (Amit Joshi)', hint: 'Homeowner - Read-only project view' },
 ];
 
@@ -74,7 +74,7 @@ export const SYSTEM_PERMISSIONS = [
   {
     id: 'projects.viewAssigned',
     label: 'View Assigned Projects',
-    hint: 'Site supervisor and worker access to allocated sites (FR-PRJ-02, 03)',
+    hint: 'Site supervisor and employee access to allocated sites (FR-PRJ-02, 03)',
     group: 'Projects, Allocations & Stages',
   },
   {
@@ -92,7 +92,7 @@ export const SYSTEM_PERMISSIONS = [
   {
     id: 'projects.assignPeople',
     label: 'Assign Site Personnel',
-    hint: 'Allocate supervisors, trade workers and agency vendors (FR-PRJ-02, 03)',
+    hint: 'Allocate supervisors, employees and agency vendors (FR-PRJ-02, 03)',
     group: 'Projects, Allocations & Stages',
   },
   {
@@ -140,6 +140,18 @@ export const SYSTEM_PERMISSIONS = [
     group: 'Attendance & Geofencing',
   },
   {
+    id: 'attendance.anywhere',
+    label: 'Check In From Anywhere',
+    hint: 'Never refused: at a saved office or site its name is recorded, anywhere else only the GPS point',
+    group: 'Attendance & Geofencing',
+  },
+  {
+    id: 'attendance.anySite',
+    label: 'Check In at Any Site',
+    hint: 'Check in at every project site; without it, only the office and the sites of your own projects',
+    group: 'Attendance & Geofencing',
+  },
+  {
     id: 'geofence.manage',
     label: 'Configure Geofence Coordinates',
     hint: 'Set site GPS center coordinates and radius in meters (FR-ATT-04)',
@@ -156,7 +168,7 @@ export const SYSTEM_PERMISSIONS = [
   {
     id: 'tasks.createOwn',
     label: 'Create Own Tasks',
-    hint: 'Create tasks for yourself only (a site worker)',
+    hint: 'Create tasks for yourself only (an employee)',
     group: 'Task Assignment & Tracking',
   },
   {
@@ -234,7 +246,7 @@ export const SYSTEM_PERMISSIONS = [
   {
     id: 'payments.labour.viewOwn',
     label: 'View Own Wage Records',
-    hint: 'Site worker view of own wage logs and advances (SRS 2.2)',
+    hint: 'Employee view of own wage logs and advances (SRS 2.2)',
     group: 'Payments, Labour & Billing',
   },
 
@@ -351,6 +363,8 @@ export const permissionMatrix = {
   'attendance.markOwn': [A, M, S, W],
   'attendance.viewBoard': [A, M],
   'attendance.correct': [A, M],
+  'attendance.anySite': [A, M],
+  'attendance.anywhere': [A],
   'geofence.manage': [A, M],
 
   // --- MODULE 3.7: TASK ASSIGNMENT & TRACKING ---
@@ -429,7 +443,7 @@ export function getDefaultRoleGrants() {
     [ROLES.ADMIN]: allPermKeys,
     [ROLES.MANAGER]: [],
     [ROLES.SUPERVISOR]: [],
-    [ROLES.WORKER]: [],
+    [ROLES.EMPLOYEE]: [],
     [ROLES.CLIENT]: [],
   };
 

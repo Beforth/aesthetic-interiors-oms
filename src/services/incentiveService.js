@@ -46,7 +46,7 @@ const mockIncentiveService = {
     const newRecord = {
       id: `inc-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       recipientId: data.recipientId || 'custom',
-      recipientName: data.recipientName || 'Unassigned Worker',
+      recipientName: data.recipientName || 'Unassigned Employee',
       recipientRole: data.recipientRole || 'Artisan',
       trade: data.trade || 'General Execution',
       projectId: data.projectId || 'P1',

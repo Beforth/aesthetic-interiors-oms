@@ -20,7 +20,7 @@ export function Tooltip({
   shortcut,
   side = 'top',
   align = 'center',
-  variant = 'dark',
+  variant = 'light', // the app's tooltips are light (white card) to match the theme
   arrow = false,
   className,
   children,

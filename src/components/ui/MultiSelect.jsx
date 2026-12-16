@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useId } from 'react';
+import { useEscapeToClose } from '../../hooks/useEscape';
 import Icon from './Icon';
 import FormField from './FormField';
 
@@ -32,6 +33,7 @@ export function MultiSelect({
   const generatedId = useId();
   const selectId = id || generatedId;
   const [isOpen, setIsOpen] = useState(false);
+  useEscapeToClose(isOpen, () => setIsOpen(false));
   const [search, setSearch] = useState('');
   const containerRef = useRef(null);
 

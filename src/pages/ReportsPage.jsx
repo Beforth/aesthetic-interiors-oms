@@ -15,6 +15,11 @@ import PageHeader from '../components/ui/PageHeader';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Spinner } from '../components/ui/Spinner';
 import { Alert } from '../components/ui/Alert';
+import { Tabs } from '../components/ui/Tabs';
+import { CollectionChartsDrawer } from '../components/domain/CollectionChartsDrawer';
+import { MonthlyRegister } from '../components/domain/MonthlyRegister';
+import { SalesReport } from '../components/domain/SalesReport';
+import { StageProgressDrawer } from '../components/domain/StageProgressDrawer';
 import {
   DownloadIcon,
   RefreshIcon,
@@ -27,10 +32,7 @@ import {
 import { apiClient } from '../services/apiClient';
 import { attendanceService, parseTimeToMinutes } from '../services/attendanceService';
 import { projectService } from '../services/projectService';
-import {
-  getLocalReportRows,
-  lateEarlyRowsFromSummary,
-} from '../data/reportsData';
+import { getLocalReportRows } from '../data/reportsData';
 
 const REPORT_CATEGORIES = [
   {
@@ -39,7 +41,7 @@ const REPORT_CATEGORIES = [
     icon: FileTextIcon,
     items: [
       { id: 'project-portfolio', label: 'Project portfolio', desc: 'Projects with client, status, value and overall progress.' },
-      { id: 'project-collections', label: 'Budget vs collection', desc: 'Contract value, collected amount and pending balance by project.' },
+      { id: 'project-collections', label: 'Budget vs collection', desc: 'Contract value, collected amount and pending balance by project, plus sales and where the money went.' },
     ],
   },
   {
@@ -49,7 +51,7 @@ const REPORT_CATEGORIES = [
     items: [
       { id: 'daily-attendance', label: 'Daily Attendance', desc: 'Present, late, absent and unmarked records for one day.' },
       { id: 'attendance-summary', label: 'Attendance Summary', desc: 'Monthly present, late, half day, overtime, absent and unmarked days per employee.' },
-      { id: 'late-early-overtime', label: 'Late, Early & Overtime', desc: 'Late and early minutes with overtime hours for the selected month.' },
+      { id: 'monthly-register', label: 'Monthly register', desc: 'Check in, check out and hours for every date, with late, early, overtime, grace and short hours. Prints on A4 landscape.' },
     ],
   },
   {
@@ -76,7 +78,7 @@ const REPORT_CATEGORIES = [
     icon: WalletIcon,
     items: [
       { id: 'client-receipts', label: 'Client receipts', desc: 'Instalments with project, client, amount, due date and unpaid balance.' },
-      { id: 'labour-payouts', label: 'Labour payouts', desc: 'Worker-wise payouts with trade, project, amount and payment status.' },
+      { id: 'labour-payouts', label: 'Labour payouts', desc: 'Employee-wise payouts with trade, project, amount and payment status.' },
     ],
   },
 ];
@@ -304,7 +306,7 @@ function downloadCsv(filename, headers, rows) {
 }
 
 function isAttendanceReport(id) {
-  return ['daily-attendance', 'attendance-summary', 'late-early-overtime'].includes(id);
+  return ['daily-attendance', 'attendance-summary'].includes(id);
 }
 
 function isPaymentReport(id) {
@@ -327,7 +329,6 @@ const LOCAL_REPORT_IDS = new Set([
   'salary-advances',
   'payment-sheet',
   'dept-cost',
-  'late-early-overtime',
 ]);
 
 function isLocalReport(id) {
@@ -428,9 +429,9 @@ function paymentCsvConfig(reportId, rows) {
   if (reportId === 'labour-payouts') {
     return {
       filename: 'labour-payouts.csv',
-      headers: ['Worker', 'Trade', 'Project', 'Wage type', 'Rate', 'Units', 'Amount', 'Status', 'Paid date', 'Mode', 'Voucher'],
+      headers: ['Employee', 'Trade', 'Project', 'Wage type', 'Rate', 'Units', 'Amount', 'Status', 'Paid date', 'Mode', 'Voucher'],
       rows: rows.map((row) => [
-        row.workerName,
+        row.employeeName,
         row.trade,
         row.projectName,
         titleCase(row.wageType),
@@ -533,15 +534,11 @@ function localReportCsvConfig(reportId, rows) {
     };
   }
 
-  return {
-    filename: 'late-early-overtime.csv',
-    headers: ['Employee', 'Late minutes', 'Early minutes', 'Overtime hours'],
-    rows: rows.map((row) => [row.name, row.lateMinutes, row.earlyMinutes, row.overtimeHours]),
-  };
+  return { filename: `${reportId}.csv`, headers: [], rows: [] };
 }
 
 /** Generic report table with the standard 10 / 25 / 30 pagination. */
-function ReportDataTable({ headers, rows }) {
+function ReportDataTable({ headers, rows, onRowClick }) {
   const tableRows = useMemo(
     () =>
       rows.map((cells, rowIndex) =>
@@ -565,6 +562,7 @@ function ReportDataTable({ headers, rows }) {
       }))}
       data={pager.paginatedItems}
       pagination={pager.pagination}
+      onRowClick={onRowClick ? (row) => onRowClick(row.__key) : undefined}
     />
   );
 }
@@ -598,6 +596,13 @@ export function ReportsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [dayDrawer, setDayDrawer] = useState(null);
+  const [chartRecord, setChartRecord] = useState(null);
+  const [stageProject, setStageProject] = useState(null);
+  const [collectionView, setCollectionView] = useState('projects');
+  // Sales and the Monthly register load and filter their own data; they leave what Export CSV saves here.
+  const exportRef = useRef(null);
+  const showsSales = activeReportId === 'project-collections' && collectionView === 'sales';
+  const showsRegister = activeReportId === 'monthly-register';
   const [savingDay, setSavingDay] = useState(false);
   const [attendanceSettings, setAttendanceSettings] = useState(DEFAULT_ATTENDANCE_SETTINGS);
 
@@ -681,15 +686,6 @@ export function ReportsPage() {
       request = attendanceService.getDailyAttendance({ date: selectedDate, department: selectedDept });
     } else if (activeReportId === 'attendance-summary') {
       request = attendanceService.getAttendanceSummary({ month: selectedMonth, department: selectedDept });
-    } else if (activeReportId === 'late-early-overtime') {
-      request = Promise.resolve(
-        attendanceService.getAttendanceSummary({ month: selectedMonth, department: selectedDept })
-      )
-        .then((rows) => {
-          const mapped = lateEarlyRowsFromSummary(rows);
-          return mapped.length ? mapped : getLocalReportRows(activeReportId);
-        })
-        .catch(() => getLocalReportRows(activeReportId));
     } else if (LIVE_REPORT_ENDPOINTS[activeReportId]) {
       const endpoint = LIVE_REPORT_ENDPOINTS[activeReportId];
       request = apiClient
@@ -777,6 +773,16 @@ export function ReportsPage() {
   }, [dayDrawerToken, attendanceSettings]);
 
   const handleExportCsv = () => {
+    if (showsSales || showsRegister) {
+      const file = exportRef.current?.();
+      if (!file || !file.rows.length) {
+        toast.info('No rows to export.');
+        return;
+      }
+      downloadCsv(file.filename, file.headers, file.rows);
+      toast.success(`${showsSales ? 'Sales' : currentReportMeta.label} exported to CSV`);
+      return;
+    }
     if (!hasLiveData(activeReportId)) {
       toast.info('This report has no live data source yet.');
       return;
@@ -895,6 +901,22 @@ export function ReportsPage() {
     });
   };
 
+  // A date of the Monthly register: the day opens with the times exactly as they are recorded.
+  const openRegisterDay = (person, day) => {
+    setDayDrawer({
+      mode: 'day',
+      token: ++drawerSequence.current,
+      userId: person.userId,
+      row: day,
+      date: day.date,
+      name: person.name,
+      status: day.recordId ? normalizeStatusLabel(day.status) : 'Unmarked Working Days',
+      checkInTime: day.checkIn || '',
+      checkOutTime: day.checkOut || '',
+      timingError: '',
+    });
+  };
+
   const chooseDailyStatus = (status) => {
     setDayDrawer((previous) =>
       previous
@@ -994,7 +1016,7 @@ export function ReportsPage() {
     Promise.resolve(
       attendanceService.setDayStatus({
         userId: dayDrawer.userId,
-        date: selectedDate,
+        date: dayDrawer.date || selectedDate,
         recordId: dayDrawer.row.recordId,
         status: dayDrawer.status,
         checkInTime: dayDrawer.checkInTime,
@@ -1012,16 +1034,21 @@ export function ReportsPage() {
       .finally(() => setSavingDay(false));
   };
 
-  const renderMetricButton = (row, key, className) => (
+  // On phones the whole line (the name, e.g. "Unmarked Working Days", and the number) is one button, so tapping
+  // either opens the same days drawer. On a laptop the cell shows just the number under the column heading.
+  const renderMetricButton = (row, key, className, label = SUMMARY_METRICS[key].label) => (
     <button
       type="button"
       onClick={() => openSummaryCell(row, key)}
-      className={cn('font-mono font-semibold hover:underline cursor-pointer', className)}
+      className="group cursor-pointer max-md:-ml-3 max-md:flex max-md:w-screen max-md:max-w-[calc(100%+0.75rem)] max-md:items-center max-md:justify-between max-md:gap-3 max-md:text-left"
       title={`View ${SUMMARY_METRICS[key].label.toLowerCase()} days`}
     >
-      {row[key] ?? 0}
+      <span className="text-[13px] text-muted-foreground group-hover:underline md:hidden">{label}</span>
+      <span className={cn('font-mono font-semibold group-hover:underline', className)}>{row[key] ?? 0}</span>
     </button>
   );
+  // the heading is not plain text, so the phone list does not repeat it beside the button above
+  const metricHeader = (text) => <span>{text}</span>;
 
   const renderLoading = () => (
     <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 text-muted-foreground">
@@ -1071,14 +1098,14 @@ export function ReportsPage() {
         { key: 'employeeCode', header: 'Employee Code', cellClassName: 'font-mono text-muted-foreground' },
         { key: 'name', header: 'Full Name', cellClassName: 'font-semibold text-foreground' },
         { key: 'department', header: 'Department' },
-        { key: 'present', header: 'Present', align: 'center', render: (row) => renderMetricButton(row, 'present', 'text-success') },
-        { key: 'late', header: 'Late', align: 'center', render: (row) => renderMetricButton(row, 'late', 'text-warning') },
-        { key: 'halfDay', header: 'Half Day', align: 'center', render: (row) => renderMetricButton(row, 'halfDay', 'text-info') },
-        { key: 'overtime', header: 'Overtime (hrs)', align: 'center', render: (row) => renderMetricButton(row, 'overtime', 'text-primary') },
-        { key: 'absent', header: 'Absent', align: 'center', render: (row) => renderMetricButton(row, 'absent', 'text-destructive') },
-        { key: 'unmarked', header: 'Unmarked Working Days', align: 'center', render: (row) => renderMetricButton(row, 'unmarked', 'text-muted-foreground') },
-        { key: 'latePenalty', header: 'Late Penalty (₹)', align: 'right', render: (row) => renderMetricButton(row, 'latePenalty', 'text-muted-foreground') },
-        { key: 'overtimeAmount', header: 'Overtime Amount (₹)', align: 'right', render: (row) => renderMetricButton(row, 'overtimeAmount', 'text-success') },
+        { key: 'present', header: metricHeader('Present'), align: 'center', render: (row) => renderMetricButton(row, 'present', 'text-success', 'Present') },
+        { key: 'late', header: metricHeader('Late'), align: 'center', render: (row) => renderMetricButton(row, 'late', 'text-warning', 'Late') },
+        { key: 'halfDay', header: metricHeader('Half Day'), align: 'center', render: (row) => renderMetricButton(row, 'halfDay', 'text-info', 'Half Day') },
+        { key: 'overtime', header: metricHeader('Overtime (hrs)'), align: 'center', render: (row) => renderMetricButton(row, 'overtime', 'text-primary', 'Overtime (hrs)') },
+        { key: 'absent', header: metricHeader('Absent'), align: 'center', render: (row) => renderMetricButton(row, 'absent', 'text-destructive', 'Absent') },
+        { key: 'unmarked', header: metricHeader('Unmarked Working Days'), align: 'center', render: (row) => renderMetricButton(row, 'unmarked', 'text-muted-foreground', 'Unmarked Working Days') },
+        { key: 'latePenalty', header: metricHeader('Late Penalty (₹)'), align: 'right', render: (row) => renderMetricButton(row, 'latePenalty', 'text-muted-foreground', 'Late Penalty (₹)') },
+        { key: 'overtimeAmount', header: metricHeader('Overtime Amount (₹)'), align: 'right', render: (row) => renderMetricButton(row, 'overtimeAmount', 'text-success', 'Overtime Amount (₹)') },
       ]}
     />
   );
@@ -1124,8 +1151,8 @@ export function ReportsPage() {
     />
   );
 
-  const renderProjectTable = (headers, rows) => (
-    <ReportDataTable headers={headers} rows={rows} />
+  const renderProjectTable = (headers, rows, onRowClick) => (
+    <ReportDataTable headers={headers} rows={rows} onRowClick={onRowClick} />
   );
 
   const renderPortfolioTable = () =>
@@ -1148,7 +1175,17 @@ export function ReportsPage() {
             </div>
             <span className="font-mono text-foreground">{progress}%</span>
           </div>,
-          `${done}/${stages.length}`,
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              setStageProject(project);
+            }}
+            title="See which stages are completed and which are left"
+            className="cursor-pointer rounded-md bg-primary/10 px-2.5 py-1 font-mono font-semibold text-primary transition-colors hover:bg-primary/20"
+          >
+            {done}/{stages.length}
+          </button>,
         ];
       })
     );
@@ -1171,7 +1208,8 @@ export function ReportsPage() {
           installments.length,
           overdue > 0 ? <span className="font-mono font-semibold text-destructive">{overdue}</span> : '—',
         ];
-      })
+      }),
+      (index) => setChartRecord(reportRows[index] || null)
     );
 
   const renderClientReceiptsTable = () =>
@@ -1195,9 +1233,9 @@ export function ReportsPage() {
 
   const renderLabourPayoutsTable = () =>
     renderProjectTable(
-      ['Worker', 'Trade', 'Project', 'Wage type', 'Rate', 'Units', 'Amount', 'Status', 'Paid date', 'Voucher'],
+      ['Employee', 'Trade', 'Project', 'Wage type', 'Rate', 'Units', 'Amount', 'Status', 'Paid date', 'Voucher'],
       reportRows.map((row) => [
-        row.workerName,
+        row.employeeName,
         row.trade,
         row.projectName,
         titleCase(row.wageType),
@@ -1269,19 +1307,6 @@ export function ReportsPage() {
       ])
     );
 
-  const renderLateEarlyTable = () =>
-    renderProjectTable(
-      ['Employee', 'Late (min)', 'Early (min)', 'Overtime (hrs)'],
-      sortedRows.map((row) => [
-        row.name,
-        <span className={cn('font-mono', Number(row.lateMinutes) > 0 && 'text-warning')}>{row.lateMinutes}</span>,
-        <span className={cn('font-mono', Number(row.earlyMinutes) > 0 && 'text-warning')}>{row.earlyMinutes}</span>,
-        <span className={cn('font-mono font-semibold', Number(row.overtimeHours) > 0 && 'text-success')}>
-          {row.overtimeHours}
-        </span>,
-      ])
-    );
-
   const renderReportShell = (content) => (
     <div className="overflow-hidden rounded-lg border border-border bg-card">{content}</div>
   );
@@ -1301,7 +1326,6 @@ export function ReportsPage() {
     else if (activeReportId === 'salary-advances') table = renderSalaryAdvancesTable();
     else if (activeReportId === 'payment-sheet') table = renderPaymentSheetTable();
     else if (activeReportId === 'dept-cost') table = renderCostTable();
-    else if (activeReportId === 'late-early-overtime') table = renderLateEarlyTable();
     else if (activeReportId === 'client-receipts') table = renderClientReceiptsTable();
     else if (activeReportId === 'labour-payouts') table = renderLabourPayoutsTable();
 
@@ -1316,16 +1340,6 @@ export function ReportsPage() {
         className="mb-0"
         actions={
           <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setRefreshKey((value) => value + 1)}
-              aria-label="Refresh report"
-              title="Refresh report"
-              className="h-8 w-8 justify-center p-0"
-            >
-              <RefreshIcon className="size-3.5" />
-            </Button>
             <Button variant="outline" size="sm" onClick={handleExportCsv} className="h-8">
               <DownloadIcon className="size-3.5" />
               Export CSV
@@ -1386,70 +1400,88 @@ export function ReportsPage() {
         <div className="min-w-0 space-y-3">
           <div>
             <h2 className="text-base font-semibold text-foreground">{currentReportMeta.label}</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">{currentReportMeta.desc}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {currentReportMeta.desc}
+              {activeReportId === 'project-collections' && !showsSales && ' Click a project for its details.'}
+              {activeReportId === 'project-portfolio' && ' Click the stages number to see what is completed and what is left.'}
+            </p>
           </div>
 
-          <DataToolbar
-            variant="clean"
-            layout="inline"
-            totalCount={sortedRows.length}
-            filters={
-              <>
-                {activeReportId === 'daily-attendance' && (
-                  <Input
-                    type="date"
-                    aria-label="Date filter"
-                    value={selectedDate}
-                    onChange={(event) => setSelectedDate(event.target.value)}
-                    className="h-9 w-40 text-xs"
-                  />
-                )}
+          {activeReportId === 'project-collections' && (
+            <Tabs
+              tabs={[{ id: 'projects', label: 'By project' }, { id: 'sales', label: 'Sales' }]}
+              activeTab={collectionView}
+              onChange={setCollectionView}
+            />
+          )}
 
-                {(activeReportId === 'attendance-summary' ||
-                  activeReportId === 'late-early-overtime') && (
-                  <div className="w-44">
-                    <Select
-                      aria-label="Month filter"
-                      value={selectedMonth}
-                      onChange={(event) => setSelectedMonth(event.target.value)}
-                      options={monthOptions}
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                )}
+          {showsSales ? (
+            <SalesReport exportRef={exportRef} />
+          ) : showsRegister ? (
+            <MonthlyRegister monthOptions={monthOptions} refreshKey={refreshKey} onPickDay={openRegisterDay} exportRef={exportRef} />
+          ) : (
+            <>
+              <DataToolbar
+                variant="clean"
+                layout="inline"
+                totalCount={sortedRows.length}
+                filters={
+                  <>
+                    {activeReportId === 'daily-attendance' && (
+                      <Input
+                        type="date"
+                        aria-label="Date filter"
+                        value={selectedDate}
+                        onChange={(event) => setSelectedDate(event.target.value)}
+                        className="h-9 w-40 text-xs"
+                      />
+                    )}
 
-                {supportsDepartmentFilter(activeReportId) && (
-                  <div className="w-44">
-                    <Select
-                      aria-label="Department filter"
-                      value={selectedDept}
-                      onChange={(event) => setSelectedDept(event.target.value)}
-                      options={departmentOptions}
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                )}
+                    {activeReportId === 'attendance-summary' && (
+                      <div className="w-44">
+                        <Select
+                          aria-label="Month filter"
+                          value={selectedMonth}
+                          onChange={(event) => setSelectedMonth(event.target.value)}
+                          options={monthOptions}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    )}
 
-                {activeReportId === 'late-early-overtime' && (
-                  <span className="whitespace-nowrap text-xs text-muted-foreground">{monthLabel(selectedMonth)}</span>
-                )}
+                    {supportsDepartmentFilter(activeReportId) && (
+                      <div className="w-44">
+                        <Select
+                          aria-label="Department filter"
+                          value={selectedDept}
+                          onChange={(event) => setSelectedDept(event.target.value)}
+                          options={departmentOptions}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    )}
 
-                <button
-                  type="button"
-                  onClick={() => setSortAsc((value) => !value)}
-                  title="Toggle sort order"
-                  aria-label="Toggle sort order"
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
-                >
-                  <ArrowUpDownIcon className="size-3.5" />
-                </button>
-              </>
-            }
-          />
+                    <button
+                      type="button"
+                      onClick={() => setSortAsc((value) => !value)}
+                      title="Toggle sort order"
+                      aria-label="Toggle sort order"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+                    >
+                      <ArrowUpDownIcon className="size-3.5" />
+                    </button>
+                  </>
+                }
+              />
 
-          {renderLiveReport()}
+              {renderLiveReport()}
+            </>
+          )}
         </div>
       </div>
+
+      <StageProgressDrawer project={stageProject} onClose={() => setStageProject(null)} />
+      <CollectionChartsDrawer record={chartRecord} onClose={() => setChartRecord(null)} />
 
       <Drawer
         isOpen={Boolean(dayDrawer)}
@@ -1458,7 +1490,7 @@ export function ReportsPage() {
         subtitle={
           dayDrawer?.mode === 'days'
             ? `${dayDrawer.name} · ${monthLabel(dayDrawer.month)} · ${dayDrawer.label}`
-            : `${dayDrawer?.name || ''} · ${formatDateLabel(selectedDate)}`
+            : `${dayDrawer?.name || ''} · ${formatDateLabel(dayDrawer?.date || selectedDate)}`
         }
         placement="right"
         size="md"

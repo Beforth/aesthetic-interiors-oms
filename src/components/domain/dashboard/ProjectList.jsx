@@ -22,6 +22,7 @@ export function ProjectList({ title, projects, chip, empty, tone = 'neutral' }) 
       className="flex flex-col"
       bodyClassName="flex flex-1 flex-col"
       title={title}
+      collapsible
       headerAction={<span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums', colours.chip)}>{projects.length}</span>}
     >
       {projects.length === 0 ? (

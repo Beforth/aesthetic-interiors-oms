@@ -191,7 +191,7 @@ export const mockProjectPaymentSchedules = [
 export const mockLabourPayouts = [
   {
     id: 'lab-1',
-    workerName: 'Ramesh Sutar',
+    employeeName: 'Ramesh Sutar',
     trade: 'Carpenter',
     projectId: 'P1',
     projectName: 'Indiranagar 4BHK Luxury Villa',
@@ -208,7 +208,7 @@ export const mockLabourPayouts = [
   },
   {
     id: 'lab-2',
-    workerName: 'Suresh Kumar',
+    employeeName: 'Suresh Kumar',
     trade: 'Plumber',
     projectId: 'P1',
     projectName: 'Indiranagar 4BHK Luxury Villa',
@@ -225,7 +225,7 @@ export const mockLabourPayouts = [
   },
   {
     id: 'lab-3',
-    workerName: 'Mahendra Singh',
+    employeeName: 'Mahendra Singh',
     trade: 'Electrician',
     projectId: 'P2',
     projectName: 'HSR Layout Contemporary 3BHK',
@@ -242,7 +242,7 @@ export const mockLabourPayouts = [
   },
   {
     id: 'lab-4',
-    workerName: 'Raju Shinde',
+    employeeName: 'Raju Shinde',
     trade: 'False Ceiling Artisan',
     projectId: 'P1',
     projectName: 'Indiranagar 4BHK Luxury Villa',
@@ -259,7 +259,7 @@ export const mockLabourPayouts = [
   },
   {
     id: 'lab-5',
-    workerName: 'Dilip Yadav',
+    employeeName: 'Dilip Yadav',
     trade: 'Tile Mason',
     projectId: 'P4',
     projectName: 'Lavelle Road Commercial Studio',

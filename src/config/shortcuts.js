@@ -98,5 +98,6 @@ export const GENERAL_SHORTCUTS = [
   { keys: ['/'], label: 'Open this shortcuts window' },
   { keys: ['['], label: 'Close or open the sidebar' },
   { keys: ['Ctrl', 'K'], label: 'Search projects, clients, tasks and people' },
-  { keys: ['Esc'], label: 'Close a window or menu' },
+  { keys: ['Esc'], label: 'Close a window or menu; otherwise go back one page' },
+  { keys: ['X'], label: 'Close the open tab (one per press; Home stays)' },
 ];

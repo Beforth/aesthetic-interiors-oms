@@ -141,7 +141,18 @@ function setStored(data) {
   }
 }
 
+/** The mock's version of the pay rule: one paid leave a month, the rest without pay. */
+function splitDays(days, leaveType) {
+  const paidDays = leaveType === 'Leave Without Pay' ? 0 : Math.min(1, days);
+  return { days, paidDays, lwpDays: days - paidDays };
+}
+
 const mockLeaveService = {
+  preview(startDate, endDate) {
+    const days = Math.max(1, Math.round((new Date(endDate || startDate) - new Date(startDate)) / 86400000) + 1);
+    return Promise.resolve(splitDays(days));
+  },
+
   getLeaveRequests() {
     return getStored();
   },
@@ -157,8 +168,8 @@ const mockLeaveService = {
       startDate: req.startDate,
       endDate: req.endDate || req.startDate,
       durationDays: Number(req.durationDays) || 1,
-      paidDays: req.paidDays !== undefined ? Number(req.paidDays) : Number(req.durationDays) || 1,
-      lwpDays: req.lwpDays !== undefined ? Number(req.lwpDays) : 0,
+      paidDays: splitDays(Number(req.durationDays) || 1, req.leaveType).paidDays,
+      lwpDays: splitDays(Number(req.durationDays) || 1, req.leaveType).lwpDays,
       reason: req.reason || '',
       status: 'pending',
       appliedOn: new Date().toISOString().split('T')[0],
@@ -204,7 +215,7 @@ let loaded = false;
 let loading = null;
 let watching = false;
 
-/** What the pages expect: the mock's field names, plus paid/LWP days (the pay rules are not decided yet). */
+/** What the pages expect: the mock's field names, plus paid/LWP days (the server works them out). */
 function fromApi(row) {
   return {
     ...row,
@@ -238,14 +249,18 @@ const liveLeaveService = {
     return cache;
   },
 
+  /** What these dates would count: working days, and how many of them are paid. */
+  preview(startDate, endDate) {
+    const end = endDate && endDate !== startDate ? `&endDate=${endDate}` : '';
+    return apiClient.get(`/leave/preview/?startDate=${startDate}${end}`);
+  },
+
   /** Asks for leave for the signed-in person (the server only accepts your own). */
   async applyLeave(req) {
     const created = await apiClient.post(LEAVE_URL, {
       leaveType: req.leaveType,
       startDate: req.startDate,
       ...(req.endDate && req.endDate !== req.startDate ? { endDate: req.endDate } : {}),
-      paidDays: req.paidDays,
-      lwpDays: req.lwpDays,
       reason: (req.reason || '').trim(),
     });
     await refresh();

@@ -15,7 +15,7 @@ import { cn } from '../../lib/utils';
  *
  * @param {Object} props
  * @param {Object} props.project
- * @param {Array<Object>} [props.teamUsers=[]] - Resolved user objects for supervisors & workers
+ * @param {Array<Object>} [props.teamUsers=[]] - Resolved user objects for supervisors & employees
  * @param {function(): void} [props.onClick]
  * @param {boolean} [props.draggable=false]
  * @param {function(React.DragEvent): void} [props.onDragStart]
@@ -48,9 +48,9 @@ export function ProjectCard({
 
   // Resolve team avatars
   const supervisorIds = project.supervisors || [];
-  const workerIds = project.workers || [];
+  const employeeIds = project.employees || [];
   const assignedTeam = teamUsers.filter(
-    (u) => supervisorIds.includes(u.id) || workerIds.includes(u.id)
+    (u) => supervisorIds.includes(u.id) || employeeIds.includes(u.id)
   );
 
   return (

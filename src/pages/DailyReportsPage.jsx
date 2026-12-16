@@ -26,10 +26,12 @@ import { projectService } from '../services/projectService';
 
 import PageHeader from '../components/ui/PageHeader';
 import Pagination from '../components/ui/Pagination';
+import Table from '../components/ui/Table';
 import Button from '../components/ui/Button';
 import IconButton from '../components/ui/IconButton';
 import Icon from '../components/ui/Icon';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
@@ -38,7 +40,7 @@ import EmptyState from '../components/ui/EmptyState';
 import PermissionGate from '../components/ui/PermissionGate';
 import PersonMenu from '../components/dsr/PersonMenu';
 import DsrAttachmentUploader from '../components/dsr/DsrAttachmentUploader';
-import WorkerDsrCards from '../components/dsr/WorkerDsrCards';
+import EmployeeDsrCards from '../components/dsr/EmployeeDsrCards';
 import DsrPhotoLightboxModal from '../components/dsr/DsrPhotoLightboxModal';
 import DsrPhotoActionMenu from '../components/dsr/DsrPhotoActionMenu';
 import { Avatar } from '../components/ui/avatar';
@@ -60,6 +62,7 @@ import {
   PlusIcon,
   MoreIcon,
 } from '../components/ui/icons';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
 
 const STORAGE_KEY = 'osm_dsr_entries_v2';
 
@@ -160,7 +163,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
  * 1: Admin / Owner (Highest authority)
  * 2: Manager
  * 3: Site Supervisor
- * 4: Site Worker
+ * 4: Employee
  * 5: Client
  */
 function getRoleRank(r) {
@@ -244,6 +247,14 @@ export function DailyReportsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [showMore, setShowMore] = useState(false);
+  // laptops show the extra filters in a tray, phones in a side panel
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1024px)');
+    const update = () => setIsDesktop(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
 
   // With the backend on, the entries are fetched for the dates on screen and refetched after every change.
   const live = !isDebug();
@@ -458,7 +469,7 @@ export function DailyReportsPage() {
       task: entry.task,
       project: entry.project,
       category: entry.category,
-      time: formatDuration(entry.minutes),
+      time: entry.minutes > 0 ? formatDuration(entry.minutes) : '',
       status: entry.status,
       note: entry.note || '',
       attachments: entry.attachments ? [...entry.attachments] : [],
@@ -474,7 +485,9 @@ export function DailyReportsPage() {
     const found = {};
     const taskError = validateRequired(form.task, 'What you worked on', 3);
     if (taskError) found.task = taskError;
-    const minutes = parseDuration(form.time);
+    // time spent is optional; when given it must read like 45m, 1h 30m or 2h
+    const timeText = String(form.time || '').trim();
+    const minutes = timeText ? parseDuration(timeText) : 0;
     if (minutes === null) found.time = 'Enter the time like 45m, 1h 30m or 2h';
     else if (minutes > 24 * 60) found.time = 'A single entry cannot be more than 24 hours';
     if (isDescriptionRequired && (!form.note || !form.note.trim())) {
@@ -504,6 +517,7 @@ export function DailyReportsPage() {
         } else {
           await dsrService.createEntry(values, projectList);
           clearFilters();
+          clearDraft('new-dsr');
           toast.success('Work added');
         }
         setFormOpen(false);
@@ -536,6 +550,7 @@ export function DailyReportsPage() {
       };
       updateEntries((prev) => [newEntry, ...prev]);
       clearFilters();
+      clearDraft('new-dsr');
       toast.success('Work added');
     }
     setFormOpen(false);
@@ -697,6 +712,94 @@ export function DailyReportsPage() {
 
   const hasAnyForSelection = accessibleEntries.some((e) => selectedPeople.includes(e.authorName));
 
+  // Project, category, status and dates: in the laptop tray and the phone filter panel alike
+  const secondaryFilters = (
+    <>
+      <Select
+        label="Project"
+        aria-label="Project"
+        placeholder={null}
+        value={filters.project}
+        onChange={(e) => setFilter('project', e.target.value)}
+        options={selectOptions('All projects', projects)}
+      />
+      <Select
+        label="Category"
+        aria-label="Category"
+        placeholder={null}
+        value={filters.category}
+        onChange={(e) => setFilter('category', e.target.value)}
+        options={selectOptions('All categories', DSR_CATEGORIES)}
+      />
+      <Select
+        label="Status"
+        aria-label="Status"
+        placeholder={null}
+        value={filters.status}
+        onChange={(e) => setFilter('status', e.target.value)}
+        options={selectOptions('All statuses', DSR_STATUSES)}
+      />
+      <Input
+        label="From Date"
+        aria-label="From date"
+        type="date"
+        value={filters.from}
+        max={filters.to || undefined}
+        onChange={(e) => setFilter('from', e.target.value)}
+      />
+      <Input
+        label="To Date"
+        aria-label="To date"
+        type="date"
+        value={filters.to}
+        min={filters.from || undefined}
+        onChange={(e) => setFilter('to', e.target.value)}
+      />
+    </>
+  );
+
+  // phone list: the task is the line, its status beside it, the rest opens on a tap
+  const entryColumns = [
+    { key: 'task', header: 'Task', render: (e) => e.task },
+    { key: 'status', header: 'Status', render: (e) => <StatusPill status={e.status} /> },
+    ...(multiple ? [{ key: 'authorName', header: 'Member', render: (e) => (e.authorName === me ? `${e.authorName} (You)` : e.authorName) }] : []),
+    { key: 'project', header: 'Project', render: (e) => (e.project === NO_PROJECT ? 'No Project' : e.project) },
+    { key: 'category', header: 'Category' },
+    { key: 'minutes', header: 'Time', render: (e) => (e.minutes > 0 ? formatDuration(e.minutes) : '—') },
+    { key: 'note', header: 'Note', render: (e) => e.note || '—' },
+    {
+      key: 'photo',
+      header: 'Site Photo',
+      render: (e) => {
+        const attachments = e.attachments || [];
+        const photoAttachments = attachments.filter((a) => a.type?.startsWith('image/') || a.isImage);
+        const primaryPhoto = photoAttachments[0] || (attachments.length > 0 ? attachments[0] : null);
+        return (
+          <DsrPhotoActionMenu
+            entry={e}
+            photo={primaryPhoto}
+            allPhotos={photoAttachments.length > 0 ? photoAttachments : attachments}
+            canManage={isAdmin || canChange(e)}
+            onViewPhoto={(entry, idx) => openLightbox(entry, idx)}
+            onUploadPhoto={() => {
+              setSelectedUploadTarget(e);
+              tableUploadInputRef.current?.click();
+            }}
+          />
+        );
+      },
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (e) => (
+        <div className="flex items-center gap-1">
+          <IconButton icon="eye" ariaLabel="View details" size="sm" onClick={() => setViewing(e)} />
+          {canChange(e) && <IconButton icon="trash" ariaLabel="Delete entry" size="sm" onClick={() => setDeleting(e)} />}
+        </div>
+      ),
+    },
+  ];
   return (
     <div className="relative space-y-6 pb-12">
       {/* Page Header */}
@@ -750,35 +853,43 @@ export function DailyReportsPage() {
         }
       />
 
-      <WorkerDsrCards completed={completedCount} inProgress={inProgressCount} sites={activeSitesCount} />
+      <EmployeeDsrCards completed={completedCount} inProgress={inProgressCount} sites={activeSitesCount} />
 
-      {/* Modern Filter Toolbar Container - Sticky on scroll */}
-      <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-md py-2 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 justify-between">
-          <div className="flex items-center gap-2.5 flex-1 min-w-0 flex-wrap">
+      {/* Filter toolbar. Phone: search + Filters button, then the period as one full-width bar; the other filters open
+          in a side panel. Laptop: everything in one row, the other filters in a tray underneath. */}
+      <div className="sticky top-0 z-20 space-y-2.5 bg-background/95 py-2 backdrop-blur-md">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             {canViewOthers && (
-              <div className="w-full sm:w-56 shrink-0">
-                <PersonMenu
-                  me={me}
-                  others={others}
-                  value={selectedPeople}
-                  onChange={setPeople}
-                />
+              <div className="hidden w-56 shrink-0 lg:block">
+                <PersonMenu me={me} others={others} value={selectedPeople} onChange={setPeople} />
               </div>
             )}
-
-            <div className="flex-1 min-w-[200px]">
+            <div className="min-w-0 flex-1">
               <SearchInput
                 value={filters.search}
                 onChange={(e) => setFilter('search', e.target.value)}
-                placeholder="Search tasks, photos, projects, categories..."
+                placeholder="Search tasks, projects, categories..."
               />
             </div>
+            {/* phone: one compact button opens the filter panel */}
+            <button
+              type="button"
+              onClick={() => setShowMore(true)}
+              className="relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg border border-border bg-card text-foreground lg:hidden"
+              aria-label="Filters"
+            >
+              <Icon name="filter" size={16} />
+              {(moreCount > 0 || (canViewOthers && selectedPeople.length !== 1)) && (
+                <span className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
+                  {moreCount + (canViewOthers && selectedPeople.length !== 1 ? 1 : 0)}
+                </span>
+              )}
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Native Clean Segmented Control */}
-            <div className="flex items-center bg-muted/80 p-0.5 rounded-lg border border-border/70">
+          <div className="flex items-center gap-2">
+            <div className="grid flex-1 grid-cols-4 rounded-lg border border-border/70 bg-muted/80 p-0.5 lg:flex lg:flex-none">
               {PERIODS.map((p) => {
                 const isActive = !filters.from && !filters.to && filters.period === p.value;
                 return (
@@ -786,10 +897,8 @@ export function DailyReportsPage() {
                     key={p.value}
                     type="button"
                     onClick={() => setFilter('period', p.value)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-card text-foreground shadow-xs border border-border/80'
-                        : 'text-muted-foreground hover:text-foreground'
+                    className={`cursor-pointer whitespace-nowrap rounded-md px-1.5 py-1.5 text-[11px] font-semibold transition-all sm:px-2.5 sm:text-xs ${
+                      isActive ? 'border border-border/80 bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {p.label}
@@ -797,76 +906,61 @@ export function DailyReportsPage() {
                 );
               })}
             </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              leadingIcon="filter"
-              onClick={() => setShowMore((v) => !v)}
-              aria-expanded={showMore}
-            >
-              Filters{moreCount > 0 ? ` · ${moreCount}` : ''}
-            </Button>
-
-            {hasActiveFilters && (
-              <Button
-                variant="ghost"
-                size="sm"
-                leadingIcon="close"
-                onClick={clearFilters}
-              >
-                Clear
+            <div className="hidden items-center gap-2 lg:flex">
+              <Button variant="outline" size="sm" leadingIcon="filter" onClick={() => setShowMore((v) => !v)} aria-expanded={showMore}>
+                Filters{moreCount > 0 ? ` · ${moreCount}` : ''}
               </Button>
-            )}
+              {hasActiveFilters && (
+                <Button variant="ghost" size="sm" leadingIcon="close" onClick={clearFilters}>
+                  Clear
+                </Button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Collapsible Secondary Filter Tray */}
+        {/* laptop: the other filters in a tray */}
         {showMore && (
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 pt-3 border-t border-border/70 animate-in fade-in">
-            <Select
-              label="Project"
-              aria-label="Project"
-              placeholder={null}
-              value={filters.project}
-              onChange={(e) => setFilter('project', e.target.value)}
-              options={selectOptions('All projects', projects)}
-            />
-            <Select
-              label="Category"
-              aria-label="Category"
-              placeholder={null}
-              value={filters.category}
-              onChange={(e) => setFilter('category', e.target.value)}
-              options={selectOptions('All categories', DSR_CATEGORIES)}
-            />
-            <Select
-              label="Status"
-              aria-label="Status"
-              placeholder={null}
-              value={filters.status}
-              onChange={(e) => setFilter('status', e.target.value)}
-              options={selectOptions('All statuses', DSR_STATUSES)}
-            />
-            <Input
-              label="From Date"
-              aria-label="From date"
-              type="date"
-              value={filters.from}
-              max={filters.to || undefined}
-              onChange={(e) => setFilter('from', e.target.value)}
-            />
-            <Input
-              label="To Date"
-              aria-label="To date"
-              type="date"
-              value={filters.to}
-              min={filters.from || undefined}
-              onChange={(e) => setFilter('to', e.target.value)}
-            />
+          <div className="hidden gap-3 border-t border-border/70 pt-3 lg:grid lg:grid-cols-5">
+            {secondaryFilters}
           </div>
         )}
       </div>
+
+      {/* phone: the other filters in a side panel */}
+      <Drawer
+        isOpen={showMore && !isDesktop}
+        onClose={() => setShowMore(false)}
+        title="Filters"
+        size="md"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                clearFilters();
+                setShowMore(false);
+              }}
+            >
+              Clear all
+            </Button>
+            <Button size="sm" onClick={() => setShowMore(false)}>
+              Show {plural(filtered.length, 'entry', 'entries')}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {canViewOthers && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">Person</p>
+              <PersonMenu me={me} others={others} value={selectedPeople} onChange={setPeople} />
+            </div>
+          )}
+          {secondaryFilters}
+        </div>
+      </Drawer>
 
       {/* Main Content: Organized Day Section Cards */}
       {filtered.length === 0 ? (
@@ -897,7 +991,22 @@ export function DailyReportsPage() {
       ) : (
         <div className="space-y-4">
           {/* Unified Structured Table with Date in Left Column */}
-          <div className="rounded-xl border border-border bg-card shadow-2xs overflow-hidden">
+          {/* phones: day by day, each day's entries as the shared compact list (tap an entry for its details) */}
+          <div className="space-y-3 md:hidden">
+            {groups.map((group) => (
+              <section key={group.date} className="space-y-1.5">
+                <h3 className="flex items-baseline justify-between px-1 text-xs font-semibold text-foreground">
+                  {group.date === todayStr ? 'Today' : group.date === yesterdayStr ? 'Yesterday' : formatShortDate(group.date)}
+                  <span className="text-[11px] font-normal text-muted-foreground tabular-nums">
+                    {group.minutes > 0 ? `${formatDuration(group.minutes)} · ` : ''}
+                    {plural(group.rows.length, 'entry', 'entries')}
+                  </span>
+                </h3>
+                <Table variant="clean" columns={entryColumns} data={group.rows} pagination={false} />
+              </section>
+            ))}
+          </div>
+          <div className="hidden rounded-xl border border-border bg-card shadow-2xs overflow-hidden md:block">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
@@ -974,7 +1083,8 @@ export function DailyReportsPage() {
                                   {dateTitle}
                                 </span>
                                 <span className="text-[11px] text-muted-foreground mt-1 tabular-nums whitespace-nowrap">
-                                  {formatDuration(group.minutes)} · {plural(group.rows.length, 'entry', 'entries')}
+                                  {group.minutes > 0 ? `${formatDuration(group.minutes)} · ` : ''}
+                                  {plural(group.rows.length, 'entry', 'entries')}
                                 </span>
                               </div>
                             </td>
@@ -1060,7 +1170,7 @@ export function DailyReportsPage() {
                           {/* Time Logged */}
                           <td className="px-4 py-3 text-xs text-center whitespace-nowrap">
                             <span className="inline-flex items-center justify-center font-mono text-xs font-bold text-foreground bg-muted/90 px-2.5 py-0.5 rounded-md border border-border/80 tabular-nums">
-                              {formatDuration(e.minutes)}
+                              {e.minutes > 0 ? formatDuration(e.minutes) : '—'}
                             </span>
                           </td>
 
@@ -1143,6 +1253,13 @@ export function DailyReportsPage() {
         }
       >
         <form id="dsr-form" onSubmit={submitForm} className="space-y-4" noValidate>
+          {!editing && (
+            <FormDraft
+              formKey="new-dsr"
+              data={{ ...form, attachments: undefined }}
+              onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))}
+            />
+          )}
           <Input
             label="What did you work on?"
             required
@@ -1177,7 +1294,6 @@ export function DailyReportsPage() {
                 }
               }}
               options={projects}
-              helperText="Choose the project so its client sees this report and its photos."
             />
             <Select
               label="Category"
@@ -1205,7 +1321,6 @@ export function DailyReportsPage() {
             />
             <Input
               label="Time spent"
-              required
               value={form.time}
               onChange={(e) => setForm({ ...form, time: e.target.value })}
               placeholder="e.g. 1h 30m or 45m"
@@ -1219,8 +1334,10 @@ export function DailyReportsPage() {
               options={DSR_STATUSES}
             />
           </div>
+          {/* the description box is for the "Other" category, to say what the work was */}
+          {String(form.category || '').trim().toLowerCase() === 'other' && (
           <Input
-            label="Notes / Description"
+            label="Description"
             required={isDescriptionRequired}
             asteriskOnly={isDescriptionRequired}
             value={form.note}
@@ -1238,10 +1355,11 @@ export function DailyReportsPage() {
             placeholder={
               isDescriptionRequired
                 ? 'Description is required when No project and Other are selected'
-                : 'Optional additional notes or milestone details'
+                : 'Describe the work'
             }
             error={errors.note}
           />
+          )}
 
           {/* User Photo & Document Upload Option */}
           <div className="pt-2 border-t border-border/70">
@@ -1255,11 +1373,11 @@ export function DailyReportsPage() {
       </Modal>
 
       {/* Details View Modal with Photo Gallery & Admin Actions */}
-      <Modal
+      <Drawer
         isOpen={Boolean(viewing)}
         onClose={() => setViewing(null)}
         title="DSR Entry Details"
-        size="lg"
+        size="half"
         footer={
           <div className="flex items-center justify-between w-full">
             <div className="text-xs text-muted-foreground">
@@ -1301,7 +1419,7 @@ export function DailyReportsPage() {
                 ],
                 ['Role', viewing.authorRole || 'Team Member'],
                 ['Date', longDayLabel(viewing.date)],
-                ['Time spent', formatDuration(viewing.minutes)],
+                ['Time spent', viewing.minutes > 0 ? formatDuration(viewing.minutes) : 'Not given'],
                 ['Project', viewing.project],
                 ['Category', viewing.category],
                 ['Logged at', timeLabel(viewing.createdAt) || '-'],
@@ -1483,7 +1601,7 @@ export function DailyReportsPage() {
             </div>
           </div>
         )}
-      </Modal>
+      </Drawer>
 
       {/* Delete Entry Modal */}
       <Modal

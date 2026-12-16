@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTabVisible } from '../../context/TabVisibleContext';
 import {
   XIcon,
   ChevronLeftIcon,
@@ -25,6 +26,7 @@ export function DsrPhotoLightboxModal({
   onEditPhoto,
   onDeletePhoto,
 }) {
+  const visible = useTabVisible(); // a background tab never shows its photo viewer
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
 
   useEffect(() => {
@@ -46,7 +48,7 @@ export function DsrPhotoLightboxModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, attachments.length, onClose]);
 
-  if (!isOpen || attachments.length === 0) return null;
+  if (!isOpen || attachments.length === 0 || !visible) return null;
 
   const current = attachments[currentIndex] || attachments[0];
   const isImage = current.type?.startsWith('image/') || current.isImage;

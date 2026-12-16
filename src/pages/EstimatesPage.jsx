@@ -23,6 +23,7 @@ import {
 } from '../components/ui/icons';
 import MoneyInput from '../components/ui/MoneyInput';
 import NumberInput from '../components/ui/NumberInput';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
 
 const OTHER = '__other__';
 
@@ -281,6 +282,7 @@ export function EstimatesPage() {
       const saved = editor.id
         ? await estimateService.update(editor.id, toPayload(form))
         : await estimateService.create(toPayload(form));
+      clearDraft('new-estimate');
       setEditor({ id: saved.id, reference: saved.reference });
       toast.success(editor.id ? 'Estimate updated' : 'Estimate created');
       reload();
@@ -443,12 +445,6 @@ export function EstimatesPage() {
               />
             </div>
           }
-          actions={
-            <Button variant="outline" size="sm" onClick={reload} className="flex items-center gap-1.5">
-              <RefreshIcon className="size-3.5" />
-              Refresh
-            </Button>
-          }
         />
 
         {error ? (
@@ -526,6 +522,9 @@ export function EstimatesPage() {
       >
         {form && (
           <div className="space-y-5">
+            {!editor?.id && (
+              <FormDraft formKey="new-estimate" data={form} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
+            )}
             {formError && (
               <Alert type="danger" title="Could not save">
                 {formError}

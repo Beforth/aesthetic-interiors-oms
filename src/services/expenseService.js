@@ -275,12 +275,9 @@ const liveExpenseService = {
     }
   },
 
-  async createExpense(data) {
-    try {
-      return await apiClient.post(CLAIMS_URL, toApiExpense(data));
-    } catch {
-      return mockExpenseService.createExpense(data);
-    }
+  // a failed save is reported to the form: it must not look saved
+  createExpense(data) {
+    return apiClient.post(CLAIMS_URL, toApiExpense(data));
   },
 
   async updateExpense(id, data) {

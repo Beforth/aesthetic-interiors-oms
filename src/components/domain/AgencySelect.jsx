@@ -1,5 +1,6 @@
 import React from 'react';
 import Select from '../ui/Select';
+import { agenciesForStage } from '../../utils/agencyTrades';
 
 /**
  * Dropdown selector for subcontractor agencies with trade scope indicators.
@@ -9,7 +10,7 @@ import Select from '../ui/Select';
  * @param {Array<Object>} props.agencies
  * @param {string} props.value - Selected agencyId
  * @param {function(string): void} props.onChange
- * @param {string} [props.tradeFilter]
+ * @param {string} [props.stageName] - Only agencies that do this stage's work are offered
  * @param {string} [props.placeholder='Choose agency...']
  * @param {string} [props.error]
  * @param {string} [props.helperText]
@@ -20,20 +21,13 @@ export function AgencySelect({
   agencies = [],
   value = '',
   onChange,
-  tradeFilter,
+  stageName,
   placeholder = 'Choose agency...',
   error,
   helperText,
   includeInternal = true,
 }) {
-  const filteredAgencies = tradeFilter
-    ? agencies.filter(
-        (a) =>
-          !a.trade ||
-          a.trade.toLowerCase().includes(tradeFilter.toLowerCase()) ||
-          tradeFilter.toLowerCase().includes(a.trade.toLowerCase())
-      )
-    : agencies;
+  const filteredAgencies = agenciesForStage(agencies, stageName, value);
 
   const options = [
     ...(includeInternal
@@ -53,7 +47,7 @@ export function AgencySelect({
       onChange={(e) => onChange && onChange(e.target.value)}
       placeholder={placeholder}
       error={error}
-      helperText={helperText}
+      helperText={helperText || (filteredAgencies.length === 0 ? 'No agency has this trade yet' : undefined)}
     />
   );
 }

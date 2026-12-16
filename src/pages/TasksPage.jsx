@@ -12,13 +12,15 @@ import { cn } from '../lib/utils';
 
 import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
+import Table from '../components/ui/Table';
 import Button from '../components/ui/Button';
 import Select from '../components/ui/Select';
 import StatusBadge from '../components/ui/StatusBadge';
 import { Avatar } from '../components/ui/avatar';
 import { Badge } from '../components/ui/badge';
-import { Kanban } from '../components/ui/kanban';
+import { Kanban, KanbanMoveButtons } from '../components/ui/kanban';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import FormMultiAssigneeSelect from '../components/common/FormMultiAssigneeSelect';
 import Input from '../components/ui/Input';
 import Icon from '../components/ui/Icon';
@@ -41,7 +43,12 @@ import {
   PlayIcon,
 } from '../components/ui/icons';
 import SearchInput from '../components/ui/SearchInput';
+import MobileFilters from '../components/ui/MobileFilters';
+
+import Pagination from '../components/ui/Pagination';
+import { usePagedRows } from '../hooks/usePagedRows';
 import Textarea from '../components/ui/Textarea';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
 
 const TASK_KANBAN_COLUMNS = [
   { id: 'todo', title: 'To Do', tone: 'default' },
@@ -58,6 +65,17 @@ const STAGE_ORDER = {
   done: 2,
   completed: 2,
 };
+
+/** Board column a task sits in, whatever spelling its status uses. */
+const boardColumnOf = (task) => {
+  const s = (task.status || 'todo').toLowerCase();
+  if (s === 'todo' || s === 'pending' || s === 'to do') return 'todo';
+  if (s === 'done' || s === 'completed') return 'done';
+  return 'in progress';
+};
+
+/** Forward-only rule shared by drag and the card arrows. */
+const canMoveTask = (fromCol, toCol) => (STAGE_ORDER[toCol] ?? 0) > (STAGE_ORDER[fromCol] ?? 0);
 
 export function TasksPage() {
   const navigate = useNavigate();
@@ -158,9 +176,9 @@ export function TasksPage() {
 
       filtered = projects.filter((p) => {
         const isSupervisor = Array.isArray(p.supervisors) && p.supervisors.some((id) => String(id) === String(assigneeFilter));
-        const isWorker = Array.isArray(p.workers) && p.workers.some((id) => String(id) === String(assigneeFilter));
+        const isEmployee = Array.isArray(p.employees) && p.employees.some((id) => String(id) === String(assigneeFilter));
         const hasAssignedTask = userTaskProjIds.has(String(p.id));
-        return isSupervisor || isWorker || hasAssignedTask;
+        return isSupervisor || isEmployee || hasAssignedTask;
       });
     }
 
@@ -189,7 +207,7 @@ export function TasksPage() {
     if (projectFilter !== 'ALL') {
       const targetProj = projects.find((p) => String(p.id) === String(projectFilter));
       const projSupervisors = targetProj?.supervisors || [];
-      const projWorkers = targetProj?.workers || [];
+      const projEmployees = targetProj?.employees || [];
       const taskUserIds = tasks
         .filter((t) => String(t.projectId) === String(projectFilter))
         .flatMap((t) => (Array.isArray(t.assignedToIds) && t.assignedToIds.length > 0 ? t.assignedToIds : [t.assignedToId]))
@@ -197,7 +215,7 @@ export function TasksPage() {
 
       const validUserIds = new Set([
         ...projSupervisors.map(String),
-        ...projWorkers.map(String),
+        ...projEmployees.map(String),
         ...taskUserIds.map(String),
       ]);
 
@@ -233,12 +251,12 @@ export function TasksPage() {
       // If currently selected assignee is not in this project, reset assignee to ALL
       const targetProj = projects.find((p) => String(p.id) === String(newProjId));
       const projSupervisors = targetProj?.supervisors || [];
-      const projWorkers = targetProj?.workers || [];
+      const projEmployees = targetProj?.employees || [];
       const taskUserIds = tasks
         .filter((t) => String(t.projectId) === String(newProjId))
         .flatMap((t) => (Array.isArray(t.assignedToIds) ? t.assignedToIds : [t.assignedToId]))
         .filter(Boolean);
-      const validSet = new Set([...projSupervisors.map(String), ...projWorkers.map(String), ...taskUserIds.map(String)]);
+      const validSet = new Set([...projSupervisors.map(String), ...projEmployees.map(String), ...taskUserIds.map(String)]);
       if (!validSet.has(String(assigneeFilter))) {
         setAssigneeFilter('ALL');
       }
@@ -307,6 +325,97 @@ export function TasksPage() {
     });
   }, [tasks, projectFilter, assigneeFilter, typeFilter, searchQuery]);
 
+  // the list view shows the filtered tasks 10 at a time
+  const { pageRows: pagedTasks, pagination: taskPagination, needed: taskPagesNeeded } = usePagedRows(filteredTasks);
+  const taskActions = (t) => (
+    <div className="flex items-center justify-end gap-1">
+      <button
+        type="button"
+        className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
+        title="Attach photo proof"
+        onClick={() => {
+          setPhotoTargetTask(t);
+          setPhotoInputUrl('https://images.unsplash.com/photo-1541123437800-1bb1317badc2?w=300');
+        }}
+      >
+        <CameraIcon className="size-3.5" />
+      </button>
+      {t.photos && t.photos.length > 0 && (
+        <button
+          type="button"
+          className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
+          title="View photo proof"
+          onClick={() => setViewingPhotoTask(t)}
+        >
+          <EyeIcon className="size-3.5" />
+        </button>
+      )}
+
+      {/* Forward-only button: Start, Complete, Done */}
+      {boardColumnOf(t) === 'todo' && (
+        <button
+          type="button"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground border border-border transition-colors cursor-pointer shadow-2xs"
+          title="Advance to In Progress"
+          onClick={() => handleAdvanceStatus(t)}
+        >
+          <PlayIcon className="size-3 shrink-0 text-primary" />
+          <span>Start</span>
+        </button>
+      )}
+
+      {boardColumnOf(t) === 'in progress' && (
+        <button
+          type="button"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground border border-border transition-colors cursor-pointer shadow-2xs"
+          title="Advance to Completed"
+          onClick={() => handleAdvanceStatus(t)}
+        >
+          <CheckIcon className="size-3 shrink-0 text-success" />
+          <span>Complete</span>
+        </button>
+      )}
+
+      {boardColumnOf(t) === 'done' && (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-success/15 text-success border border-success/30 select-none shadow-2xs">
+          <CheckIcon className="size-3 shrink-0 text-success" />
+          <span>Done</span>
+        </span>
+      )}
+    </div>
+  );
+  const taskTypeLabel = (t) =>
+    t.type === 'site' || t.type === 'on-site'
+      ? 'On-Site'
+      : t.type === 'office'
+      ? 'Office'
+      : t.type === 'meeting'
+      ? 'Meeting'
+      : t.type === 'other'
+      ? 'Other'
+      : t.type || 'On-Site';
+  const taskAssignees = (t) =>
+    (Array.isArray(t.assignedToNames) && t.assignedToNames.length > 0 ? t.assignedToNames : [t.assignedToName || 'Unassigned']).join(', ');
+  // phone list: the task's title is the line, its status beside it, the rest opens on a tap
+  const taskColumns = [
+    { key: 'title', header: 'Task' },
+    { key: 'status', header: 'Status', render: (t) => <StatusBadge status={t.status} size="sm" /> },
+    { key: 'type', header: 'Type', render: (t) => `${taskTypeLabel(t)} • Priority: ${t.priority}` },
+    { key: 'projectName', header: 'Project' },
+    { key: 'assignees', header: 'Assignees', render: taskAssignees },
+    {
+      key: 'dueDate',
+      header: 'Due Date',
+      render: (t) => (
+        <span className={t.isOverdue ? 'text-destructive font-bold' : ''}>
+          {t.dueDate || '-'}
+          {t.isOverdue ? ' · Overdue' : ''}
+        </span>
+      ),
+    },
+    { key: 'actions', header: 'Actions', render: taskActions },
+  ];
+
   // Create Task Submit (Stage/Trade removed, Multiple Assignees supported)
     const handleCreateTask = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -356,6 +465,7 @@ export function TasksPage() {
         assignedToName: primaryName,
       });
 
+      clearDraft('new-task');
       toast.success(`Task "${formData.title}" created successfully`);
       setIsModalOpen(false);
       const defaultProj = projects.find((p) => /^\d+$/.test(String(p?.id ?? ''))) || projects[0];
@@ -412,82 +522,56 @@ export function TasksPage() {
     return board;
   }, [filteredTasks]);
 
-  // Kanban Forward-Only Progression Handlers (No Backward Movement)
-  const handleBoardChange = async (nextBoard) => {
-    for (const [targetColId, list] of Object.entries(nextBoard)) {
-      for (const task of list) {
-        const raw = (task.status || 'todo').toLowerCase();
-        let prevCol = 'in progress';
-        if (raw === 'todo' || raw === 'pending' || raw === 'to do') prevCol = 'todo';
-        else if (raw === 'done' || raw === 'completed') prevCol = 'done';
+  // Kanban Forward-Only Progression (No Backward Movement).
+  // One save path for drag (mouse or touch), the card arrows and the Start / Complete buttons.
+  const moveTask = async (taskId, targetCol) => {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    const fromCol = boardColumnOf(task);
+    if (fromCol === targetCol) return;
 
-        if (prevCol !== targetColId) {
-          const prevRank = STAGE_ORDER[prevCol] ?? 0;
-          const targetRank = STAGE_ORDER[targetColId] ?? 0;
+    if (!canMoveTask(fromCol, targetCol)) {
+      toast.error('Tasks cannot be moved backward. Workflow only advances forward.');
+      return;
+    }
 
-          // Enforce forward-only rule: cannot move backward
-          if (targetRank < prevRank) {
-            toast.error(
-              'Tasks cannot be moved backward in the pipeline. Workflow only advances forward. Please create a new task if you need to restart.'
-            );
-            loadData(); // Revert board to previous state
-            return;
-          }
-
-          await handleDropTask(task.id, targetColId);
-          return;
-        }
-      }
+    const stage = TASK_KANBAN_COLUMNS.find((c) => c.id === targetCol)?.title || targetCol;
+    // Optimistic: show the card in its new column right away
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId ? { ...t, status: targetCol, isOverdue: targetCol === 'done' ? false : t.isOverdue } : t
+      )
+    );
+    try {
+      await taskService.updateTaskStatus(taskId, targetCol);
+      toast.success(`Task moved forward to "${stage}"`);
+      loadData();
+    } catch (err) {
+      // Put the card back where it was
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? task : t)));
+      toast.error('Could not move the task. Please try again.');
     }
   };
 
-  const handleDropTask = async (taskId, targetStatus) => {
-    const task = tasks.find((t) => t.id === taskId);
-    if (task) {
-      const raw = (task.status || 'todo').toLowerCase();
-      let prevCol = 'in progress';
-      if (raw === 'todo' || raw === 'pending' || raw === 'to do') prevCol = 'todo';
-      else if (raw === 'done' || raw === 'completed') prevCol = 'done';
-
-      const prevRank = STAGE_ORDER[prevCol] ?? 0;
-      const targetRank = STAGE_ORDER[targetStatus] ?? 0;
-
-      if (targetRank < prevRank) {
-        toast.error('Tasks cannot be moved backward. Workflow only advances forward.');
-        loadData();
+  const handleBoardChange = (nextBoard) => {
+    for (const [targetColId, list] of Object.entries(nextBoard)) {
+      const moved = list.find((task) => boardColumnOf(task) !== targetColId);
+      if (moved) {
+        moveTask(moved.id, targetColId);
         return;
       }
-    }
-
-    try {
-      await taskService.updateTaskStatus(taskId, targetStatus);
-      toast.success(`Task moved forward to "${targetStatus}"`);
-      loadData();
-    } catch (err) {
-      toast.error('Failed to update task status');
     }
   };
 
   // Status advance button handler (Forward-Only)
-  const handleAdvanceStatus = async (task) => {
-    const s = (task.status || 'todo').toLowerCase();
-    let nextStatus = 'in progress';
-    if (s === 'todo' || s === 'pending' || s === 'to do') {
-      nextStatus = 'in progress';
-    } else if (s === 'in progress') {
-      nextStatus = 'done';
-    } else {
+  const handleAdvanceStatus = (task) => {
+    const from = boardColumnOf(task);
+    const next = TASK_KANBAN_COLUMNS[TASK_KANBAN_COLUMNS.findIndex((c) => c.id === from) + 1];
+    if (!next) {
       toast.info('Completed tasks cannot be moved backward.');
       return;
     }
-
-    try {
-      await taskService.updateTaskStatus(task.id, nextStatus);
-      toast.success(`Task advanced forward to "${nextStatus}"`);
-      loadData();
-    } catch (err) {
-      toast.error('Failed to update status');
-    }
+    moveTask(task.id, next.id);
   };
 
   // Device Image Selection handler
@@ -591,9 +675,9 @@ export function TasksPage() {
 
       {/* Interconnected Filter Toolbar (All BefUI standard Select dropdowns with live search) */}
       <div className="relative z-30 py-2">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 lg:grid lg:grid-cols-4">
           {/* 1. Live Search Input */}
-          <div className="flex items-center">
+          <div className="flex min-w-0 flex-1 items-center">
             <SearchInput
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -601,6 +685,9 @@ export function TasksPage() {
             />
           </div>
 
+          <MobileFilters
+            active={[projectFilter, assigneeFilter, typeFilter].filter((value) => value !== 'ALL').length}
+          >
           {/* 2. Project Filter Dropdown (Cascaded to Assignees and Location) */}
           <div>
             <Select
@@ -638,7 +725,7 @@ export function TasksPage() {
           </div>
 
           {/* 4. Location Filter Dropdown */}
-          <div className="flex items-center gap-2">
+          <div className="col-span-2 flex items-center gap-2 lg:col-auto">
             <div className="flex-1">
               <Select
                 value={typeFilter}
@@ -667,7 +754,9 @@ export function TasksPage() {
               </Button>
             )}
           </div>
+          </MobileFilters>
         </div>
+
 
         {/* Dynamic Context Summary Banner when cascaded filters are active */}
         {hasActiveFilters && (
@@ -721,8 +810,9 @@ export function TasksPage() {
             density={cardDensity}
             columnClassName="w-80 sm:w-96 md:flex-1 shrink-0"
             getCardClassName={() => 'border-foreground/25 hover:border-foreground/45 shadow-xs'}
+            canMove={(t, from, to) => canMoveTask(from, to)}
             onAdd={canCreate ? handleOpenCreateModal : undefined}
-            renderCard={(t) => {
+            renderCard={(t, ctx) => {
               const assigneesList = Array.isArray(t.assignedToNames) && t.assignedToNames.length > 0
                 ? t.assignedToNames
                 : [t.assignedToName || 'Unassigned'];
@@ -788,9 +878,9 @@ export function TasksPage() {
                   </div>
 
                   {/* Bottom bar: Multiple Assignees + Forward-Only Action */}
-                  <div className="flex items-center justify-between pt-2 border-t border-border/70 text-xs">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/70 text-xs">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <div className="flex -space-x-1.5 overflow-hidden shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0">
                         {assigneesList.slice(0, 3).map((name, i) => (
                           <Avatar key={i} name={name} size="xs" className="ring-1 ring-background" />
                         ))}
@@ -832,38 +922,10 @@ export function TasksPage() {
                         </button>
                       )}
 
-                                            {/* Action buttons: Start, Complete, Done - Consistent shape, padding & icon style */}
-                      {t.status === 'todo' && (
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground border border-border transition-colors cursor-pointer shadow-2xs"
-                          title="Advance to In Progress"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleAdvanceStatus(t);
-                          }}
-                        >
-                          <PlayIcon className="size-3 shrink-0 text-primary" />
-                          <span>Start</span>
-                        </button>
-                      )}
+                      {/* One-tap move to the next stage (same save path as a drag) */}
+                      <KanbanMoveButtons context={ctx} />
 
-                      {t.status === 'in-progress' && (
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground border border-border transition-colors cursor-pointer shadow-2xs"
-                          title="Advance to Completed"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleAdvanceStatus(t);
-                          }}
-                        >
-                          <CheckIcon className="size-3 shrink-0 text-success" />
-                          <span>Complete</span>
-                        </button>
-                      )}
-
-                      {t.status === 'done' && (
+                      {boardColumnOf(t) === 'done' && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-success/15 text-success border border-success/30 select-none shadow-2xs">
                           <CheckIcon className="size-3 shrink-0 text-success" />
                           <span>Done</span>
@@ -879,7 +941,17 @@ export function TasksPage() {
       ) : (
         /* VIEW 2: Table List View */
         <Card>
-          <div className="overflow-x-auto border border-border rounded-lg">
+          {/* phones: the shared compact list (tap a task for its details) */}
+          <Table
+            className="md:hidden"
+            variant="clean"
+            columns={taskColumns}
+            data={pagedTasks}
+            pagination={false}
+            emptyTitle="No tasks found matching current filters."
+            emptyDescription=""
+          />
+          <div className="hidden overflow-x-auto border border-border rounded-lg md:block">
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/60 text-muted-foreground uppercase font-semibold border-b border-border">
                 <tr>
@@ -899,7 +971,7 @@ export function TasksPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredTasks.map((t) => {
+                  pagedTasks.map((t) => {
                     const assigneesList = Array.isArray(t.assignedToNames) && t.assignedToNames.length > 0
                       ? t.assignedToNames
                       : [t.assignedToName || 'Unassigned'];
@@ -927,7 +999,7 @@ export function TasksPage() {
                         </td>
                         <td className="py-2 px-3">
                           <div className="flex items-center gap-1.5">
-                            <div className="flex -space-x-1.5 overflow-hidden shrink-0">
+                            <div className="flex items-center gap-0.5 shrink-0">
                               {assigneesList.slice(0, 3).map((name, i) => (
                                 <Avatar key={i} name={name} size="xs" className="ring-1 ring-background" />
                               ))}
@@ -947,61 +1019,7 @@ export function TasksPage() {
                           <StatusBadge status={t.status} size="sm" />
                         </td>
                         <td className="py-2 px-3 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
-                              title="Attach photo proof"
-                              onClick={() => {
-                                setPhotoTargetTask(t);
-                                setPhotoInputUrl('https://images.unsplash.com/photo-1541123437800-1bb1317badc2?w=300');
-                              }}
-                            >
-                              <CameraIcon className="size-3.5" />
-                            </button>
-                            {t.photos && t.photos.length > 0 && (
-                              <button
-                                type="button"
-                                className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
-                                title="View photo proof"
-                                onClick={() => setViewingPhotoTask(t)}
-                              >
-                                <EyeIcon className="size-3.5" />
-                              </button>
-                            )}
-
-                                                        {/* Forward-only button: Start, Complete, Done */}
-                            {t.status === 'todo' && (
-                              <button
-                                type="button"
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground border border-border transition-colors cursor-pointer shadow-2xs"
-                                title="Advance to In Progress"
-                                onClick={() => handleAdvanceStatus(t)}
-                              >
-                                <PlayIcon className="size-3 shrink-0 text-primary" />
-                                <span>Start</span>
-                              </button>
-                            )}
-
-                            {t.status === 'in-progress' && (
-                              <button
-                                type="button"
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground border border-border transition-colors cursor-pointer shadow-2xs"
-                                title="Advance to Completed"
-                                onClick={() => handleAdvanceStatus(t)}
-                              >
-                                <CheckIcon className="size-3 shrink-0 text-success" />
-                                <span>Complete</span>
-                              </button>
-                            )}
-
-                            {t.status === 'done' && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-success/15 text-success border border-success/30 select-none shadow-2xs">
-                                <CheckIcon className="size-3 shrink-0 text-success" />
-                                <span>Done</span>
-                              </span>
-                            )}
-                          </div>
+                          {taskActions(t)}
                         </td>
                       </tr>
                     );
@@ -1010,12 +1028,17 @@ export function TasksPage() {
               </tbody>
             </table>
           </div>
+          {taskPagesNeeded && (
+            <div className="border-t border-border p-3">
+              <Pagination {...taskPagination} />
+            </div>
+          )}
         </Card>
       )}
 
       
       {/* Create Task Modal Popup */}
-      <Modal
+      <Drawer
         isOpen={isModalOpen}
         onClose={() => {
           setIsModalOpen(false);
@@ -1023,7 +1046,7 @@ export function TasksPage() {
         }}
         title="Create Task"
         subtitle="Allocate task to projects, set locations and assign staff"
-        size="lg"
+        size="half"
         footer={
           <div className="flex items-center justify-end gap-2 w-full">
             <Button
@@ -1056,6 +1079,12 @@ export function TasksPage() {
           noValidate
           className="space-y-4 text-xs"
         >
+          <FormDraft
+            formKey="new-task"
+            data={formData}
+            onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
+          />
+
           {/* Row 1: Task Title */}
           <div>
             <label className="block text-xs font-medium text-foreground mb-1.5">
@@ -1165,7 +1194,7 @@ export function TasksPage() {
             />
           </div>
         </form>
-      </Modal>
+      </Drawer>
 
       {/* Attach Photo Modal */}
       <Modal

@@ -1,5 +1,5 @@
 import { cn } from '../lib/utils';
-import { TrashIcon, EyeIcon } from '../components/ui/icons';
+import { TrashIcon, EyeIcon, RefreshIcon } from '../components/ui/icons';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { projectService } from '../services/projectService';
@@ -13,9 +13,11 @@ import { usePermission } from '../hooks/usePermission';
 import { ROLES, ROLE_LABELS } from '../config/roles';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { calculateProgress, isStageLate, TODAY_STR } from '../utils/progress';
+import { stageTotal } from '../utils/stagePayments';
 
 import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
+import Table from '../components/ui/Table';
 import Tabs from '../components/ui/Tabs';
 import Button from '../components/ui/Button';
 import IconButton from '../components/ui/IconButton';
@@ -39,7 +41,14 @@ import PermissionGate from '../components/ui/PermissionGate';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import ShareProjectLinkModal from '../components/domain/ShareProjectLinkModal';
 import MoneyInput from '../components/ui/MoneyInput';
+import ProjectContactsFields, { cleanContacts, validateContacts, hasContactErrors } from '../components/domain/ProjectContactsFields';
 import SelectField from '../components/ui/SelectField';
+import StageAgencyDetails from '../components/domain/StageAgencyDetails';
+import StageRepeatModals from '../components/domain/StageRepeatModals';
+import ProjectExpenseBillTab from '../components/domain/ProjectExpenseBillTab';
+import ProjectPaymentsTab from '../components/domain/ProjectPaymentsTab';
+import ProjectDsrTab from '../components/domain/ProjectDsrTab';
+import ProjectOtherExpensesTab from '../components/domain/ProjectOtherExpensesTab';
 
 
 const DETAIL_TASK_KANBAN_COLUMNS = [
@@ -59,6 +68,8 @@ export function ProjectDetailPage() {
   const canUpdateStatus = usePermission('stages.updateStatus');
   const canEditProjectStages = usePermission('stages.editProjectStages');
   const canManageTasks = usePermission('tasks.create');
+  const canSeeMoney = usePermission('payments.labour.manage');
+  const canClientPayments = usePermission('payments.client.manage');
   const canShareWithClient = usePermission('dsr.manageClientLink');
   const [isShareOpen, setIsShareOpen] = useState(false);
   const canCreateProject = usePermission('projects.create');
@@ -76,7 +87,8 @@ export function ProjectDetailPage() {
   const [activeTab, setActiveTab] = useState('overview');
   const [isEditingProject, setIsEditingProject] = useState(false);
   const [isDeletingProject, setIsDeletingProject] = useState(false);
-  const [projectForm, setProjectForm] = useState({ name: '', siteAddress: '', startDate: '', endDate: '', totalCost: '', status: 'in progress' });
+  const [projectForm, setProjectForm] = useState({ name: '', siteAddress: '', startDate: '', endDate: '', totalCost: '', status: 'in progress', contacts: [] });
+  const [contactErrors, setContactErrors] = useState([]);
 
   // Stage Edit Modal State
   const [editingStage, setEditingStage] = useState(null);
@@ -85,14 +97,20 @@ export function ProjectDetailPage() {
     startDate: '',
     endDate: '',
     agencyId: '',
+    agencyAmount: '',
     status: 'not started',
   });
+
+  // Stage details, repeat and extra payment
+  const [viewingStageId, setViewingStageId] = useState(null);
+  const [repeatingStage, setRepeatingStage] = useState(null);
+  const [payingStage, setPayingStage] = useState(null);
 
   // Assign Team Modal State
   const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
   const [teamForm, setTeamForm] = useState({
     supervisors: [],
-    workers: [],
+    employees: [],
   });
 
   // Add Custom Stage Modal State
@@ -102,6 +120,7 @@ export function ProjectDetailPage() {
     startDate: '2026-10-20',
     endDate: '2026-10-30',
     agencyId: '',
+    agencyAmount: '',
   });
 
   // BefUI Kanban Board Data for Project Trade Tasks (Hook called unconditionally)
@@ -132,8 +151,9 @@ export function ProjectDetailPage() {
     try {
       const [proj, allUsers, allAgencies] = await Promise.all([
         projectService.getProjectById(id, currentUser),
-        userService.getAllUsers(),
-        agencyService.getAllAgencies(),
+        // extras for staff who manage the project; a supervisor may not read these lists, which must not stop the page
+        Promise.resolve(userService.getAllUsers()).catch(() => []),
+        Promise.resolve(agencyService.getAllAgencies()).catch(() => []),
       ]);
 
       if (!proj) {
@@ -143,11 +163,11 @@ export function ProjectDetailPage() {
       }
 
       setProject(proj);
-      setUsers(allUsers);
-      setAgencies(allAgencies);
+      setUsers(Array.isArray(allUsers) ? allUsers : []);
+      setAgencies(Array.isArray(allAgencies) ? allAgencies : []);
       setTeamForm({
         supervisors: proj.supervisors || [],
-        workers: proj.workers || [],
+        employees: proj.employees || [],
       });
     } catch (err) {
       toast.error('Failed to load project details');
@@ -187,7 +207,7 @@ export function ProjectDetailPage() {
             projectName: project.name,
             stageName: stagesList[1]?.name || 'False Ceiling',
             title: `${stagesList[1]?.name || 'False Ceiling'} materials dispatch and frame alignment`,
-            assignedToName: project.workers?.[0]?.name || users[1]?.name || 'Artisan',
+            assignedToName: project.employees?.[0]?.name || users[1]?.name || 'Employee',
             status: 'in progress',
             priority: 'high',
             dueDate: '2026-10-25',
@@ -198,7 +218,7 @@ export function ProjectDetailPage() {
             projectName: project.name,
             stageName: stagesList[2]?.name || 'Electrical & Wiring',
             title: `${stagesList[2]?.name || 'Electrical'} conduit checking and circuit load testing`,
-            assignedToName: project.workers?.[1]?.name || users[2]?.name || 'Electrician',
+            assignedToName: project.employees?.[1]?.name || users[2]?.name || 'Electrician',
             status: 'todo',
             priority: 'medium',
             dueDate: '2026-10-28',
@@ -240,15 +260,17 @@ export function ProjectDetailPage() {
     { id: 'overview', label: 'Overview' },
     { id: 'timeline', label: 'Stages & Timeline', count: stages.length },
     { id: 'dsr', label: 'Daily Reports' },
-    { id: 'payments', label: 'Payments' },
+    // money in (from the client) and money out (the expense bill) are kept apart, so nothing shows twice
+    ...(canClientPayments ? [{ id: 'payments', label: 'Payments' }] : []),
+    ...(canSeeMoney ? [{ id: 'expense-bill', label: 'Client Expense Bill' }, { id: 'other-expenses', label: 'Other Expenses' }] : []),
   ];
 
   // Resolve team objects
   const assignedSupervisors = users.filter((u) =>
     (project.supervisors || []).includes(u.id)
   );
-  const assignedWorkers = users.filter((u) =>
-    (project.workers || []).includes(u.id)
+  const assignedEmployees = users.filter((u) =>
+    (project.employees || []).includes(u.id)
   );
 
 
@@ -289,7 +311,7 @@ export function ProjectDetailPage() {
     }
   };
 
-  // Handle stage status click for Supervisor / Worker
+  // Handle stage status click for Supervisor / Employee
   const handleQuickStatusChange = async (stage, newStatus) => {
     // Optimistically update local project state immediately so the color reflects instantly!
     setProject((prev) => {
@@ -323,6 +345,7 @@ export function ProjectDetailPage() {
       startDate: stage.startDate,
       endDate: stage.endDate,
       agencyId: stage.agencyId || 'internal',
+      agencyAmount: stage.agencyAmount ?? '',
       status: stage.status || 'not started',
     });
   };
@@ -339,11 +362,13 @@ export function ProjectDetailPage() {
           ? 'Internal Site Crew'
           : selectedAgency?.name || 'Unallocated Agency';
 
+      const { agencyAmount, ...fields } = stageFormData;
       const updated = await projectService.updateStageDetails(
         project.id,
         editingStage.id,
         {
-          ...stageFormData,
+          ...fields,
+          ...(canSeeMoney ? { agencyAmount } : {}),
           agencyName,
           agencyId: stageFormData.agencyId === 'internal' ? null : stageFormData.agencyId,
         }
@@ -352,7 +377,20 @@ export function ProjectDetailPage() {
       setEditingStage(null);
       toast.success(`Stage ${stageFormData.name} updated successfully`);
     } catch (err) {
-      toast.error('Failed to update stage');
+      toast.error(err.message || 'Failed to update stage');
+    }
+  };
+
+  // Repeat a stage, add money to it or take an extra amount back
+  const changeStage = async (stage, change, message) => {
+    try {
+      const updated = await projectService.updateStageDetails(project.id, stage.id, change);
+      setProject({ ...updated });
+      toast.success(message);
+      return true;
+    } catch (err) {
+      toast.error(err.message || 'Failed to update stage');
+      return false;
     }
   };
 
@@ -362,7 +400,7 @@ export function ProjectDetailPage() {
     try {
       const updated = await projectService.updateProject(project.id, {
         supervisors: teamForm.supervisors,
-        workers: teamForm.workers,
+        employees: teamForm.employees,
       });
       setProject({ ...updated });
       setIsTeamModalOpen(false);
@@ -384,16 +422,22 @@ export function ProjectDetailPage() {
       status: ['planning', 'in progress', 'completed', 'on_hold'].includes(String(project.status || '').toLowerCase())
         ? String(project.status).toLowerCase()
         : 'in progress',
+      contacts: project.contacts || [],
     });
+    setContactErrors([]);
     setIsEditingProject(true);
   };
 
   const handleSaveProject = async (e) => {
     e.preventDefault();
     if (!project) return;
+    const rowErrors = validateContacts(projectForm.contacts);
+    setContactErrors(rowErrors);
+    if (hasContactErrors(rowErrors)) return;
     try {
       const updated = await projectService.updateProject(project.id, {
         name: projectForm.name.trim(),
+        contacts: cleanContacts(projectForm.contacts),
         siteAddress: projectForm.siteAddress.trim(),
         startDate: projectForm.startDate,
         endDate: projectForm.endDate,
@@ -441,6 +485,7 @@ export function ProjectDetailPage() {
       status: 'not started',
       agencyId: newStageForm.agencyId === 'internal' ? null : newStageForm.agencyId,
       agencyName,
+      agencyAmount: canSeeMoney ? newStageForm.agencyAmount : '',
     };
 
     const newStagesList = [...stages, newStage];
@@ -479,6 +524,7 @@ export function ProjectDetailPage() {
 
   const overviewItems = [
     { label: 'Client Name', value: project.clientName, icon: 'user' },
+    { label: 'Client Phone', value: project.clientContact || 'None on record', icon: 'phone' },
     { label: 'Site Address', value: project.siteAddress, icon: 'mapPin' },
     { label: 'Commencement Date', value: formatDate(project.startDate), icon: 'calendar' },
     { label: 'Target Handover', value: formatDate(project.targetDate), icon: 'clock' },
@@ -493,6 +539,233 @@ export function ProjectDetailPage() {
       icon: 'check-circle',
     },
   ];
+
+  // one stage, cell by cell: the laptop table and the phone list both draw from this
+  const stageView = (stage, idx) => {
+    const rawStatus = (stage.status || 'not started').toLowerCase().trim();
+    const isDone = rawStatus === 'done' || rawStatus === 'completed' || rawStatus === 'complete';
+    const isExplicitLate = rawStatus === 'late' || rawStatus === 'due' || rawStatus === 'overdue' || rawStatus === 'late / due';
+    const isOverdue = !isDone && isStageLate(stage, TODAY_STR);
+    const isLate = isExplicitLate || isOverdue;
+    const isInProgress = (rawStatus === 'in progress' || rawStatus === 'in-progress') && !isExplicitLate;
+
+    const normalizedStatus = isDone
+      ? 'done'
+      : isExplicitLate
+      ? 'late'
+      : isInProgress
+      ? 'in progress'
+      : isOverdue
+      ? 'late'
+      : 'not started';
+    return {
+      num: (
+        <>
+          <span className="font-mono text-[11px] font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border">
+            #{stage.order || idx + 1}
+          </span>
+        </>
+      ),
+      name: (
+        <>
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-foreground text-xs">{stage.name}</span>
+            {stage.repeats?.length > 0 && (
+              <Badge variant="warning" size="sm">Repeated ×{stage.repeats.length}</Badge>
+            )}
+            {isLate && (
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-destructive/10 text-destructive border border-destructive/20 shrink-0">
+                Late
+              </span>
+            )}
+          </div>
+        </>
+      ),
+      agency: (
+        <>
+          <span className={cn('text-xs font-medium', isDone ? 'text-foreground' : 'text-muted-foreground')}>
+            {stage.agencyName || 'Unallocated'}
+          </span>
+          {isDone && stage.agencyId && (
+            <p className="text-[11px] text-success">Completed this stage</p>
+          )}
+        </>
+      ),
+      money: (
+        <>
+          {stageTotal(stage) !== null && (
+            <p className="font-mono text-xs font-bold text-foreground">{formatCurrency(stageTotal(stage))}</p>
+          )}
+          {stage.paidAmount > 0 && (
+            <p className="text-[11px] text-success">Paid {formatCurrency(stage.paidAmount)}</p>
+          )}
+          {stage.extraAmounts?.length > 0 && (
+            <p className="text-[11px] text-muted-foreground">
+              incl. {formatCurrency(stage.extraAmounts.reduce((sum, x) => sum + Number(x.amount), 0))} extra
+            </p>
+          )}
+          {isDone || stage.repeats?.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setPayingStage(stage)}
+              className="cursor-pointer text-[11px] font-semibold text-primary hover:underline"
+            >
+              + Add amount
+            </button>
+          ) : (
+            stageTotal(stage) === null && <span className="text-muted-foreground">-</span>
+          )}
+        </>
+      ),
+      start: (
+        <>
+          {formatDate(stage.startDate)}
+        </>
+      ),
+      end: (
+        <>
+          <span className={isLate ? 'text-destructive font-bold' : 'text-foreground'}>
+            {formatDate(stage.endDate)}
+          </span>
+        </>
+      ),
+      status: (
+        <>
+          {canUpdateStatus ? (
+            <SelectField
+              value={normalizedStatus}
+              onChange={(e) => handleQuickStatusChange(stage, e.target.value)}
+              className={cn(
+                'text-xs font-semibold rounded-lg px-2.5 py-1.5 border transition-all cursor-pointer outline-none focus:ring-2 focus:ring-primary/20 shadow-2xs',
+                normalizedStatus === 'done'
+                  ? 'bg-success/15 text-success border-success/40 font-bold'
+                  : normalizedStatus === 'late'
+                  ? 'bg-destructive/15 text-destructive border-destructive/40 font-bold'
+                  : normalizedStatus === 'in progress'
+                  ? 'bg-primary text-primary-foreground border-primary font-bold shadow-xs'
+                  : 'bg-muted/70 text-muted-foreground border-border'
+              )}
+            >
+              <option value="not started" className="bg-card text-foreground">Not Started</option>
+              <option value="in progress" className="bg-card text-foreground">In Progress</option>
+              <option value="late" className="bg-card text-destructive font-semibold">Late / Due</option>
+              <option value="done" className="bg-card text-foreground">Complete</option>
+            </SelectField>
+          ) : (
+            <Badge
+              variant={
+                normalizedStatus === 'done'
+                  ? 'success'
+                  : normalizedStatus === 'late'
+                  ? 'danger'
+                  : normalizedStatus === 'in progress'
+                  ? 'primary'
+                  : 'neutral'
+              }
+              size="sm"
+              dot
+            >
+              {normalizedStatus === 'done'
+                ? 'COMPLETE'
+                : normalizedStatus === 'late'
+                ? 'LATE'
+                : normalizedStatus === 'in progress'
+                ? 'IN PROGRESS'
+                : 'NOT STARTED'}
+            </Badge>
+          )}
+        </>
+      ),
+      // read-only status, for places where a dropdown cannot go (the phone list's tappable line)
+      statusBadge: (
+        <Badge
+          variant={
+            normalizedStatus === 'done'
+              ? 'success'
+              : normalizedStatus === 'late'
+              ? 'danger'
+              : normalizedStatus === 'in progress'
+              ? 'primary'
+              : 'neutral'
+          }
+          size="sm"
+          dot
+        >
+          {normalizedStatus === 'done'
+            ? 'COMPLETE'
+            : normalizedStatus === 'late'
+            ? 'LATE'
+            : normalizedStatus === 'in progress'
+            ? 'IN PROGRESS'
+            : 'NOT STARTED'}
+        </Badge>
+      ),
+      actions: (
+        <>
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              title="View agency details"
+              aria-label={`View agency details of ${stage.name}`}
+              onClick={() => setViewingStageId(stage.id)}
+              className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-muted transition-colors cursor-pointer"
+            >
+              <EyeIcon className="size-4" />
+            </button>
+            {(canEditDates || canEditProjectStages) && (
+              <button
+                type="button"
+                title="Edit stage"
+                aria-label={`Edit ${stage.name}`}
+                onClick={() => handleOpenEditStage(stage)}
+                className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-muted transition-colors cursor-pointer"
+              >
+                <Icon name="edit" size={14} />
+              </button>
+            )}
+            {canUpdateStatus && isDone && (
+              <button
+                type="button"
+                title="Repeat stage"
+                aria-label={`Repeat ${stage.name}`}
+                onClick={() => setRepeatingStage(stage)}
+                className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-muted transition-colors cursor-pointer"
+              >
+                <RefreshIcon className="size-3.5" />
+              </button>
+            )}
+            {canEditProjectStages && stages.length > 1 && (
+              <button
+                type="button"
+                title="Delete Stage"
+                aria-label={`Remove ${stage.name}`}
+                className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                onClick={() => setStagePendingDelete({ id: stage.id, name: stage.name })}
+              >
+                <TrashIcon className="size-3.5" />
+              </button>
+            )}
+          </div>
+        </>
+      ),
+    };
+  };
+  // phone list: "#n stage" is the line, its status beside it, the rest opens on a tap
+  const stageColumns = [
+    { key: 'name', header: 'Stage', render: (stage) => `#${stage.order || stages.indexOf(stage) + 1} ${stage.name}` },
+    { key: 'status', header: 'Status', render: (stage) => stageView(stage, stages.indexOf(stage)).statusBadge },
+    ...(canUpdateStatus
+      ? [{ key: 'changeStatus', header: 'Change status', render: (stage) => stageView(stage, stages.indexOf(stage)).status }]
+      : []),
+    { key: 'agency', header: 'Allocated Agency', render: (stage) => stageView(stage, stages.indexOf(stage)).agency },
+    ...(canSeeMoney
+      ? [{ key: 'money', header: 'Agency Payment', render: (stage) => stageView(stage, stages.indexOf(stage)).money }]
+      : []),
+    { key: 'startDate', header: 'Start Date', render: (stage) => stageView(stage, stages.indexOf(stage)).start },
+    { key: 'endDate', header: 'Target End Date', render: (stage) => stageView(stage, stages.indexOf(stage)).end },
+    { key: 'actions', header: 'Actions', render: (stage) => stageView(stage, stages.indexOf(stage)).actions },
+  ];
+
 
   return (
     <div className="space-y-6">
@@ -509,6 +782,7 @@ export function ProjectDetailPage() {
               variant="outline"
               size="sm"
               leadingIcon="arrow-left"
+              data-page-back
               onClick={() => navigate('/projects')}
             >
               All Projects
@@ -540,17 +814,7 @@ export function ProjectDetailPage() {
       <Tabs
         tabs={projectTabs}
         activeTab={activeTab}
-        onChange={(tabId) => {
-          if (tabId === 'dsr') {
-            navigate(`/daily-reports?search=${encodeURIComponent(project?.name || '')}`);
-            return;
-          }
-          if (tabId === 'payments') {
-            navigate(`/payments/received?project=${project?.id || 'P1'}`);
-            return;
-          }
-          setActiveTab(tabId);
-        }}
+        onChange={setActiveTab}
       />
 
       {/* TAB 1: OVERVIEW */}
@@ -601,6 +865,24 @@ export function ProjectDetailPage() {
             <DetailList items={overviewItems} columns={3} />
           </Card>
 
+          {project.contacts?.length > 0 && (
+            <Card title="Other Contact Persons">
+              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {project.contacts.map((c, index) => (
+                  <li key={index} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-foreground">{c.name || c.designation}</p>
+                      {c.name && <p className="truncate text-[11px] text-muted-foreground">{c.designation}</p>}
+                    </div>
+                    <a href={`tel:${c.phone}`} className="shrink-0 text-xs font-semibold text-primary hover:underline">
+                      {c.phone}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
           {/* Assigned Team & Subcontractors */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <Card
@@ -648,13 +930,13 @@ export function ProjectDetailPage() {
 
                 <div className="pt-2 border-t border-border">
                   <h5 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
-                    Workers & Artisans ({assignedWorkers.length})
+                    Employees ({assignedEmployees.length})
                   </h5>
-                  {assignedWorkers.length === 0 ? (
-                    <p className="text-xs text-muted-foreground italic">No workers assigned</p>
+                  {assignedEmployees.length === 0 ? (
+                    <p className="text-xs text-muted-foreground italic">No employees assigned</p>
                   ) : (
                     <div className="space-y-2">
-                      {assignedWorkers.map((w) => (
+                      {assignedEmployees.map((w) => (
                         <div
                           key={w.id}
                           className="flex items-center gap-3 p-2 rounded bg-secondary border border-border"
@@ -740,22 +1022,26 @@ export function ProjectDetailPage() {
             title="Stage Execution Management Table"
             subtitle="Track progress, scheduled dates, and assigned trade subcontractors"
           >
-            <div className="overflow-x-auto">
+            {/* phones: the shared compact list (tap a stage for its agency, dates and actions) */}
+            <Table className="md:hidden" variant="clean" columns={stageColumns} data={stages} pagination={false} />
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-left text-xs border-collapse">
                 <colgroup>
-                  <col className="w-12 sm:w-14" />       {/* # */}
-                  <col className="w-[28%]" />            {/* Stage Name */}
-                  <col className="w-[22%]" />            {/* Allocated Agency */}
-                  <col className="w-[14%]" />            {/* Start Date */}
-                  <col className="w-[14%]" />            {/* Target End Date */}
-                  <col className="w-[16%]" />            {/* Status */}
-                  <col className="w-20" />               {/* Actions */}
+                  <col className="w-12 sm:w-14" />
+                  <col className="w-[22%]" />
+                  <col className="w-[18%]" />
+                  {canSeeMoney && <col className="w-[14%]" />}
+                  <col className="w-[12%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[14%]" />
+                  <col className="w-32" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-border bg-muted/40 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
                     <th className="py-3 pl-4 pr-2 text-center">#</th>
                     <th className="py-3 px-3">Stage Name</th>
                     <th className="py-3 px-3">Allocated Agency</th>
+                    {canSeeMoney && <th className="py-3 px-3">Agency Payment</th>}
                     <th className="py-3 px-3">Start Date</th>
                     <th className="py-3 px-3">Target End Date</th>
                     <th className="py-3 px-3 text-center">Status</th>
@@ -764,124 +1050,17 @@ export function ProjectDetailPage() {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {stages.map((stage, idx) => {
-                    const rawStatus = (stage.status || 'not started').toLowerCase().trim();
-                    const isDone = rawStatus === 'done' || rawStatus === 'completed' || rawStatus === 'complete';
-                    const isExplicitLate = rawStatus === 'late' || rawStatus === 'due' || rawStatus === 'overdue' || rawStatus === 'late / due';
-                    const isOverdue = !isDone && isStageLate(stage, TODAY_STR);
-                    const isLate = isExplicitLate || isOverdue;
-                    const isInProgress = (rawStatus === 'in progress' || rawStatus === 'in-progress') && !isExplicitLate;
-
-                    const normalizedStatus = isDone
-                      ? 'done'
-                      : isExplicitLate
-                      ? 'late'
-                      : isInProgress
-                      ? 'in progress'
-                      : isOverdue
-                      ? 'late'
-                      : 'not started';
-
+                    const v = stageView(stage, idx);
                     return (
                       <tr key={stage.id || idx} className="hover:bg-muted/30 transition-colors">
-                        <td className="py-3.5 pl-4 pr-2 text-center">
-                          <span className="font-mono text-[11px] font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border">
-                            #{stage.order || idx + 1}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-3">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-foreground text-xs">{stage.name}</span>
-                            {isLate && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-destructive/10 text-destructive border border-destructive/20 shrink-0">
-                                Late
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-3">
-                          <span className="text-xs text-muted-foreground font-medium">
-                            {stage.agencyName || 'Unallocated'}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-3 font-mono text-xs text-foreground whitespace-nowrap">
-                          {formatDate(stage.startDate)}
-                        </td>
-                        <td className="py-3.5 px-3 font-mono text-xs whitespace-nowrap">
-                          <span className={isLate ? 'text-destructive font-bold' : 'text-foreground'}>
-                            {formatDate(stage.endDate)}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-3 text-center">
-                          {canUpdateStatus ? (
-                            <SelectField
-                              value={normalizedStatus}
-                              onChange={(e) => handleQuickStatusChange(stage, e.target.value)}
-                              className={cn(
-                                'text-xs font-semibold rounded-lg px-2.5 py-1.5 border transition-all cursor-pointer outline-none focus:ring-2 focus:ring-primary/20 shadow-2xs',
-                                normalizedStatus === 'done'
-                                  ? 'bg-success/15 text-success border-success/40 font-bold'
-                                  : normalizedStatus === 'late'
-                                  ? 'bg-destructive/15 text-destructive border-destructive/40 font-bold'
-                                  : normalizedStatus === 'in progress'
-                                  ? 'bg-primary text-primary-foreground border-primary font-bold shadow-xs'
-                                  : 'bg-muted/70 text-muted-foreground border-border'
-                              )}
-                            >
-                              <option value="not started" className="bg-card text-foreground">Not Started</option>
-                              <option value="in progress" className="bg-card text-foreground">In Progress</option>
-                              <option value="late" className="bg-card text-destructive font-semibold">Late / Due</option>
-                              <option value="done" className="bg-card text-foreground">Complete</option>
-                            </SelectField>
-                          ) : (
-                            <Badge
-                              variant={
-                                normalizedStatus === 'done'
-                                  ? 'success'
-                                  : normalizedStatus === 'late'
-                                  ? 'danger'
-                                  : normalizedStatus === 'in progress'
-                                  ? 'primary'
-                                  : 'neutral'
-                              }
-                              size="sm"
-                              dot
-                            >
-                              {normalizedStatus === 'done'
-                                ? 'COMPLETE'
-                                : normalizedStatus === 'late'
-                                ? 'LATE'
-                                : normalizedStatus === 'in progress'
-                                ? 'IN PROGRESS'
-                                : 'NOT STARTED'}
-                            </Badge>
-                          )}
-                        </td>
-                        <td className="py-3.5 pl-2 pr-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {(canEditDates || canEditProjectStages) && (
-                              <button
-                                type="button"
-                                title="View & Edit Stage Details"
-                                aria-label="View Stage"
-                                onClick={() => handleOpenEditStage(stage)}
-                                className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-muted transition-colors cursor-pointer"
-                              >
-                                <EyeIcon className="size-4" />
-                              </button>
-                            )}
-                            {canEditProjectStages && stages.length > 1 && (
-                              <button
-                                type="button"
-                                title="Delete Stage"
-                                aria-label={`Remove ${stage.name}`}
-                                className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-                                onClick={() => setStagePendingDelete({ id: stage.id, name: stage.name })}
-                              >
-                                <TrashIcon className="size-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
+                        <td className="py-3.5 pl-4 pr-2 text-center">{v.num}</td>
+                        <td className="py-3.5 px-3">{v.name}</td>
+                        <td className="py-3.5 px-3">{v.agency}</td>
+                        {canSeeMoney && <td className="py-3.5 px-3 whitespace-nowrap">{v.money}</td>}
+                        <td className="py-3.5 px-3 font-mono text-xs text-foreground whitespace-nowrap">{v.start}</td>
+                        <td className="py-3.5 px-3 font-mono text-xs whitespace-nowrap">{v.end}</td>
+                        <td className="py-3.5 px-3 text-center">{v.status}</td>
+                        <td className="py-3.5 pl-2 pr-4 text-right">{v.actions}</td>
                       </tr>
                     );
                   })}
@@ -892,75 +1071,24 @@ export function ProjectDetailPage() {
         </div>
       )}
 
-      {/* TAB 4: DAILY REPORTS (Linked to Daily Reports in Side Navigation) */}
-      {activeTab === 'dsr' && (
-        <Card className="p-8 text-center space-y-4">
-          <div className="mx-auto size-12 rounded-full bg-primary/10 flex items-center justify-center text-primary">
-            <Icon name="daily-reports" size={24} />
-          </div>
-          <div className="max-w-md mx-auto space-y-1">
-            <h3 className="text-base font-bold text-foreground">
-              Daily Reports for {project.name}
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              View daily site work logs, supervisor updates, craftsperson attendance, and photo galleries for this project.
-            </p>
-          </div>
-          <div className="flex items-center justify-center gap-3 pt-2">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => navigate(`/daily-reports?search=${encodeURIComponent(project.name)}`)}
-              className="flex items-center gap-1.5"
-            >
-              <span>Open Daily Reports</span>
-              <Icon name="arrow-right" size={14} />
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/reports')}
-            >
-              <span>View Reports Section</span>
-            </Button>
-          </div>
-        </Card>
+      {/* TAB 4: DAILY REPORTS: this project's reports only, by the people on it */}
+      {activeTab === 'dsr' && <ProjectDsrTab projectId={project.id} projectName={project.name} />}
+
+      {/* TAB 5: PAYMENTS: only the money received from this project's client */}
+      {activeTab === 'payments' &&
+        (canClientPayments ? (
+          <ProjectPaymentsTab projectId={project.id} />
+        ) : (
+          <EmptyState icon="lock" title="No access to payments" description="Ask the owner if you need to see this project's payments." />
+        ))}
+
+      {/* TAB 6: CLIENT EXPENSE BILL: agency, vendor and labour costs as the client sees them, paid and edited here */}
+      {activeTab === 'expense-bill' && canSeeMoney && (
+        <ProjectExpenseBillTab projectId={project.id} onOpenStages={() => setActiveTab('timeline')} />
       )}
 
-      {/* TAB 5: PAYMENTS (Linked to Payments Received in Side Navigation) */}
-      {activeTab === 'payments' && (
-        <Card className="p-8 text-center space-y-4">
-          <div className="mx-auto size-12 rounded-full bg-primary/10 flex items-center justify-center text-primary">
-            <Icon name="payments" size={24} />
-          </div>
-          <div className="max-w-md mx-auto space-y-1">
-            <h3 className="text-base font-bold text-foreground">
-              Payments & Billing for {project.name}
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Manage client advances, installments, payment records, and payment proof attachments in Payments Received.
-            </p>
-          </div>
-          <div className="flex items-center justify-center gap-3 pt-2">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => navigate(`/payments/received?project=${project.id}`)}
-              className="flex items-center gap-1.5"
-            >
-              <span>Go to Payments (Received)</span>
-              <Icon name="arrow-right" size={14} />
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/payments/pay')}
-            >
-              <span>View Labour & Agency Payouts</span>
-            </Button>
-          </div>
-        </Card>
-      )}
+      {/* TAB 7: OTHER EXPENSES: anything else spent on the project, recorded by hand; shown on the client's bill */}
+      {activeTab === 'other-expenses' && canSeeMoney && <ProjectOtherExpensesTab projectId={project.id} />}
 
       {/* Edit Stage Modal */}
       <Modal
@@ -1012,6 +1140,7 @@ export function ProjectDetailPage() {
 
           <AgencySelect
             label="Subcontractor Agency"
+            stageName={stageFormData.name}
             agencies={agencies}
             value={stageFormData.agencyId}
             onChange={(agencyId) =>
@@ -1019,6 +1148,14 @@ export function ProjectDetailPage() {
             }
             includeInternal
           />
+
+          {canSeeMoney && (
+            <MoneyInput
+              label="Agency Payment (₹, optional)"
+              value={stageFormData.agencyAmount}
+              onChange={(e) => setStageFormData({ ...stageFormData, agencyAmount: e.target.value })}
+            />
+          )}
 
           <div className="space-y-1">
             <label className="text-xs font-semibold text-text-main">
@@ -1049,7 +1186,7 @@ export function ProjectDetailPage() {
         isOpen={isTeamModalOpen}
         onClose={() => setIsTeamModalOpen(false)}
         title="Assign Project Team"
-        subtitle="Allocate site supervisors and craftsmen to this project site"
+        subtitle="Allocate site supervisors and employees to this project site"
         footer={
           <>
             <Button variant="outline" size="sm" onClick={() => setIsTeamModalOpen(false)}>
@@ -1073,12 +1210,12 @@ export function ProjectDetailPage() {
           />
 
           <AssigneePicker
-            label="Site Workers & Lead Artisans"
-            roleFilter={ROLES.WORKER}
+            label="Employees"
+            roleFilter={ROLES.EMPLOYEE}
             users={users}
-            value={teamForm.workers}
+            value={teamForm.employees}
             onChange={(selected) =>
-              setTeamForm({ ...teamForm, workers: selected })
+              setTeamForm({ ...teamForm, employees: selected })
             }
           />
         </form>
@@ -1135,6 +1272,7 @@ export function ProjectDetailPage() {
 
           <AgencySelect
             label="Allocate Agency"
+            stageName={newStageForm.name}
             agencies={agencies}
             value={newStageForm.agencyId}
             onChange={(agencyId) =>
@@ -1142,8 +1280,46 @@ export function ProjectDetailPage() {
             }
             includeInternal
           />
+
+          {canSeeMoney && (
+            <MoneyInput
+              label="Agency Payment (₹, optional)"
+              value={newStageForm.agencyAmount}
+              onChange={(e) => setNewStageForm({ ...newStageForm, agencyAmount: e.target.value })}
+            />
+          )}
         </form>
       </Modal>
+
+      <StageAgencyDetails
+        stage={stages.find((s) => s.id === viewingStageId) || null}
+        agencies={agencies}
+        canSeeMoney={canSeeMoney}
+        onRemoveExtra={
+          canSeeMoney
+            ? (extraId) => changeStage({ id: viewingStageId }, { removeExtraId: extraId }, 'Extra amount removed')
+            : undefined
+        }
+        onClose={() => setViewingStageId(null)}
+      />
+
+      <StageRepeatModals
+        repeating={repeatingStage}
+        paying={payingStage}
+        canSeeMoney={canSeeMoney}
+        onRepeat={async (stage, amount) => {
+          if (await changeStage(stage, { repeat: true, addAmount: amount }, `${stage.name} is open again`)) {
+            setRepeatingStage(null);
+          }
+        }}
+        onAddAmount={async (stage, amount) => {
+          if (await changeStage(stage, { addAmount: amount }, 'Amount added')) setPayingStage(null);
+        }}
+        onClose={() => {
+          setRepeatingStage(null);
+          setPayingStage(null);
+        }}
+      />
 
       <ConfirmDialog
         isOpen={!!stagePendingDelete}
@@ -1159,7 +1335,7 @@ export function ProjectDetailPage() {
         onClose={() => setIsEditingProject(false)}
         title="Edit Project"
         subtitle={project ? `${project.id} · ${project.name}` : ''}
-        size="md"
+        size="lg"
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="outline" size="sm" onClick={() => setIsEditingProject(false)}>Cancel</Button>
@@ -1188,6 +1364,14 @@ export function ProjectDetailPage() {
               ]}
             />
           </div>
+          <ProjectContactsFields
+            contacts={projectForm.contacts}
+            errors={contactErrors}
+            onChange={(next) => {
+              setProjectForm({ ...projectForm, contacts: next });
+              if (hasContactErrors(contactErrors)) setContactErrors(validateContacts(next));
+            }}
+          />
         </form>
       </Modal>
 

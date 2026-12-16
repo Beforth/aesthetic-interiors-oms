@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useId, forwardRef, useMemo } from 'react';
+import { useEscapeToClose } from '../../hooks/useEscape';
 import { ClockIcon, KeyboardIcon } from './icons';
 import { cn } from '../../lib/utils';
 
@@ -92,6 +93,7 @@ export const TimePicker = forwardRef(function TimePicker(
   const inputId = id || generatedId;
 
   const [isOpen, setIsOpen] = useState(false);
+  useEscapeToClose(isOpen, () => setIsOpen(false));
   const [isKeyboardMode, setIsKeyboardMode] = useState(false);
   const [mode, setMode] = useState('hour'); // 'hour' | 'minute'
 
@@ -450,7 +452,7 @@ export const TimePicker = forwardRef(function TimePicker(
                 data-tooltip={isKeyboardMode ? 'Switch to clock dial' : 'Switch to keyboard input'}
                 aria-label="Toggle input mode"
               >
-                <KeyboardIcon className="size-4.5" />
+                <KeyboardIcon className="size-[18px]" />
               </button>
 
               <div className="flex items-center gap-2">

@@ -93,7 +93,7 @@ export function Toaster() {
     () => items,
   );
   return (
-    <div className="pointer-events-none fixed bottom-20 right-4 lg:bottom-4 z-[100] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+    <div className="pointer-events-none fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:inset-x-auto lg:right-4 lg:bottom-4 z-[100] flex lg:w-80 flex-col gap-2">
       {list.map((t) => (
         <div
           key={t.id}
@@ -106,13 +106,13 @@ export function Toaster() {
         >
           <span className="mt-0.5">{icons[t.type]}</span>
           <div className="grid flex-1 gap-0.5">
-            <p className="text-[13px] font-medium">{t.title}</p>
+            <p className="text-[15px] lg:text-[13px] font-medium">{t.title}</p>
             {t.description && <p className="text-xs text-muted-foreground">{t.description}</p>}
             {t.progress !== undefined && <div role="progressbar" aria-valuenow={Math.round(t.progress)} aria-valuemin={0} aria-valuemax={100} className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full bg-primary transition-[width] duration-[var(--dur-base)]" style={{ width: `${t.progress}%` }} /></div>}
           </div>
           {t.action && <button type="button" onClick={() => { t.action!.onClick(); dismiss(t.id); }} className="text-[13px] font-medium text-primary hover:underline">{t.action.label}</button>}
-          <button type="button" onClick={() => dismiss(t.id)} className="text-muted-foreground transition-colors hover:text-foreground" aria-label="Dismiss">
-            <XIcon className="size-3.5" />
+          <button type="button" onClick={() => dismiss(t.id)} className="-m-2 grid size-11 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground lg:m-0 lg:size-auto" aria-label="Dismiss">
+            <XIcon className="size-4 lg:size-3.5" />
           </button>
         </div>
       ))}

@@ -1,187 +1,213 @@
 # Design System: Aesthetic Interiors OMS
 
-How Aesthetic Interiors Operations Management System (OMS) looks, feels, and functions. This design system is built upon **BefUI** principles and tokens. Read this before adding or editing any component, variant, or page so the entire application remains cohesive, calm, and performant.
+How the Aesthetic Interiors Operations Management System looks, feels and is built. Read this before adding or editing any page, component or style, so every screen (owner, manager, supervisor, worker, client) stays the same.
+
+Last updated: 2026-12-03. Where this file and the code disagree, the code (`src/index.css`, `tailwind.config.js`) wins; fix this file.
 
 ---
 
-## 1. Principles
+## 1. Project at a glance
 
-1. **Quiet by default.**
-   Hairline borders (`1px border-border`), restrained shadows (`shadow-xs`), and a single focused accent color. The screens should look serene and orderly; project timelines, site progress, work orders, and floor plans are the loudest things on the page.
-2. **One variable rebrands everything.**
-   Every color is defined via CSS variables in `src/index.css` and exposed through `tailwind.config.js`. Changing `--primary` propagates cleanly through buttons, active navigation, focus rings, progress bars, and links across both light and dark modes. Components never hard-code raw hex values.
-3. **Motion explains, it does not decorate.**
-   Transitions exist to establish spatial awareness and cause-and-effect: slide-over drawers opening, a card shifting columns in Kanban, or a toast notification confirming an attendance check-in. Everything respects `prefers-reduced-motion: reduce`. No looping decorative animations.
-4. **Real states, not just the happy path.**
-   Every interactive element handles invalid, disabled, hover, active, and loading states. Every data table, list, and board includes intentional empty and error states.
-5. **Cross-device clarity & Mobile PWA readiness.**
-   Site supervisors and field workers use mobile phones on dusty job sites, while project managers use wide desktop displays. Touch targets are at least 44px, contrast meets accessibility benchmarks, and navigation transitions seamlessly from persistent desktop rail to mobile drawer.
-6. **Accessible first.**
-   Full keyboard navigability (e.g., `Alt + arrow keys` in the Kanban board), Radix-powered focus traps in modals and drawers, visible 2px focus rings (`--ring` at 40–50% opacity), and standard ARIA markup throughout.
+| | |
+|---|---|
+| Product | Operations management for an interior design studio: clients, projects and stages, estimates, payments, agencies, tasks, daily site reports (DSR), attendance, leave, payroll, expenses, incentives, approvals, reports, website leads, client portal. |
+| Frontend | React 18, Vite, Tailwind CSS 3.4, react-router-dom v6, PWA (installable). Folder `ae-oms-fe`. |
+| Backend | Django 6, Django REST Framework, Simple JWT, PostgreSQL (Docker, port 5435). Folder `ae-oms-be`. |
+| API | `/api/v1/...`, every response is `{ success, message, data, errors }`. Vite proxies `/api` to `127.0.0.1:8000`. |
+| Roles | Owner (admin), Manager, Supervisor, Worker, Client, plus custom roles built from permissions. |
+| UI library | BefUI (https://befui.vercel.app, spec: https://befui.vercel.app/llms.txt). No other component library. |
 
----
+### Running it
 
-## 2. Color Palette & Tokens
+```powershell
+# backend
+cd ae-oms-be ; .\venv\Scripts\python.exe manage.py runserver
+# frontend (restart it after changing tailwind.config.js)
+cd ae-oms-fe ; npm run dev
+npm run build   # must exit 0 before anything is merged
+```
 
-Tokens are defined in `src/index.css` under `:root, .light` and `.dark`, and configured in `tailwind.config.js`.
-
-### Core Color Tokens
-
-| Token | Light Mode | Dark Mode | Usage |
-|---|---|---|---|
-| `--background` | `#ffffff` | `#0a0c10` | App page background |
-| `--foreground` | `#0f172a` | `#e6e9ef` | Primary text and body content |
-| `--card` | `#ffffff` | `#0f1218` | Elevated surfaces, panels, cards |
-| `--card-foreground` | `#0f172a` | `#e6e9ef` | Text on card surfaces |
-| `--popover` | `#ffffff` | `#0f1218` | Menus, tooltips, dropdowns |
-| `--popover-foreground` | `#0f172a` | `#e6e9ef` | Text within popovers and menus |
-| `--primary` | `#4f46e5` | `#818cf8` | Primary brand accent: actions, active links, badges |
-| `--primary-foreground` | `#ffffff` | `#0a0c10` | Text and icons on primary backgrounds |
-| `--secondary` | `#f1f5f9` | `#171b23` | Subtle fills, secondary buttons, hover states |
-| `--secondary-foreground` | `#0f172a` | `#e6e9ef` | Text on secondary elements |
-| `--muted` | `#f8fafc` | `#11141b` | Muted backgrounds, table headers, inactive rails |
-| `--muted-foreground` | `#64748b` | `#8b94a5` | Secondary text, placeholders, metadata labels |
-| `--accent` | `#eef2ff` | `#1a1d3d` | Selected rows, soft card highlights, active items |
-| `--accent-foreground` | `#4338ca` | `#a5b4fc` | Text on accent backgrounds |
-| `--border` | `#e2e8f0` | `#1f2430` | Hairline dividers, card borders, table borders |
-| `--input` | `#e2e8f0` | `#272d3a` | Form control borders |
-| `--ring` | `#6366f1` | `#6366f1` | Focus ring outline (2px with opacity) |
-| `--radius` | `8px` | `8px` | Base corner radius |
-
-### Status Tokens
-
-| Semantic Status | Light Mode | Dark Mode | Usage |
-|---|---|---|---|
-| `--destructive` | `#e11d48` | `#f43f5e` | Errors, delete actions, missed deadlines, absent alerts |
-| `--success` | `#059669` | `#10b981` | Completed tasks, check-in success, approved milestones |
-| `--warning` | `#d97706` | `#f59e0b` | Pending review, approaching deadlines, on-leave badges |
-| `--info` | `#2563eb` | `#60a5fa` | Informational callouts, active filters, announcements |
-
-### Palette Guidelines
-- **High Contrast**: Text on `--primary` must always use `--primary-foreground` (WCAG AA compliant, 4.5:1 ratio).
-- **Dual Indicators**: Never rely on color alone to communicate status. Always pair status badges with an icon or clear text (e.g., `CheckIcon` + "Completed").
-- **Dark Mode Philosophy**: Dark mode avoids stark `#000000` pitch black; it uses cool slate tones (`#0a0c10`, `#0f1218`, `#171b23`) and relies on subtle borders (`#1f2430`) rather than heavy drop shadows.
+`.env`: `VITE_DEBUG=false` talks to the real backend. `VITE_DEBUG=true` runs on mock data in `src/data/*` with no backend.
 
 ---
 
-## 3. Typography
+## 2. Principles
 
-- **Primary Font**: `Inter`, `-apple-system`, `BlinkMacSystemFont`, `Segoe UI`, `Roboto`, `sans-serif`
-- **Monospace Font**: `JetBrains Mono`, `ui-monospace`, `Menlo`, `monospace` (used for task keys, order numbers, financial amounts, and measurement units)
+1. **Quiet by default.** White cards on a light grey page, hairline borders, soft shadows, one blue accent. Project data is the loudest thing on screen.
+2. **One variable rebrands everything.** Colours are CSS variables in `src/index.css`, exposed through `tailwind.config.js`. Never write a hex value in a component.
+3. **Compact.** Cards stay small; do not enlarge them. Dense tables, 13 px body text in tables, 36 px controls.
+4. **Never remove a section** (birthdays, employees, leave, holidays, and so on) without asking.
+5. **Same on every role.** A role only changes which menu items and actions appear, never the look.
+6. **Motion explains.** Drawers slide, toasts fade, bars fill once. Everything respects `prefers-reduced-motion`.
+7. **Real states.** Every list has loading (skeleton), empty and error states; every control has hover, focus, disabled and loading.
+8. **Phones count.** Workers and supervisors use phones on site: 44 px touch targets, bottom navigation below 1024 px.
 
-### Type Scale
+---
 
-| Size Class | Pixel Equivalent | Recommended Application |
+## 3. Colour
+
+Tokens live under `:root, .light` and `.dark` in `src/index.css`. Use the Tailwind names (`bg-card`, `text-muted-foreground`, `border-border`, `bg-primary`, `ring-ring`, `bg-brand-50`, ...).
+
+| Token | Light | Use |
 |---|---|---|
-| `text-[10px]` / `text-[11px]` | 10–11px | Badges, avatar initials, uppercase tracked table headers |
-| `text-xs` | 12px | Timestamps, secondary metadata, sub-labels |
-| `text-[13px]` | 13px | Dense table cells, form help text, compact cards |
-| `text-sm` | 14px | **Default application font size**, inputs, buttons, menu items |
-| `text-base` | 16px | Section headers, card titles, featured descriptions |
-| `text-lg` | 18px | Modal titles, page subheadings, KPI stat numbers |
-| `text-xl` – `text-2xl` | 20–24px | Page titles, primary dashboard metrics |
+| `--background` | `#f8f9fa` (grey) | Page background (with a faint blue glow, class `app-wash`) |
+| `--card` | `#ffffff` | Cards, panels, drawers, modals |
+| `--foreground` | `#0f172a` | Text |
+| `--muted-foreground` | `#64748b` | Secondary text, labels |
+| `--primary` | `#2563eb` | Buttons, active menu, links, progress |
+| `--primary-bright` / `--primary-light` | `#2f6fee` / `#3b82f6` | Gradient ends, focus ring |
+| `--accent` / `--tint` | `#eff6ff` | Selected rows, soft highlights |
+| `--accent-foreground` | `#1d4ed8` | Text on accent |
+| `--border` / `--input` | `#e2e8f0` | Borders |
+| `--destructive` / `--success` / `--warning` / `--info` | `#e11d48` / `#059669` / `#d97706` / `#2563eb` | Status only |
 
-### Weights & Tracking
-- **Body & Content**: `font-normal` (400)
-- **Labels & Controls**: `font-medium` (500)
-- **Headings & Badges**: `font-semibold` (600)
-- **Header Tracking**: `tracking-tight` (`-0.02em`) on headings for crisp modern appearance.
-- **Tabular Numbers**: Use `tabular-nums` class for currencies, dates, measurements, and numerical tables to prevent visual jitter.
+- `brand-50 ... brand-900` is the Tailwind blue scale (`brand-600` = primary).
+- Status colours (green, amber, red, blue, plus purple on a few chips) are for state, never decoration. Always pair colour with text or an icon.
+- Dark mode uses slate tones (`#0a0c10`, `#0f1218`), never pure black.
+- Tailwind opacity modifiers work on tokens (`bg-primary/10`) through the `tone()` helper in `tailwind.config.js`.
 
----
+### Brand effects (in `src/index.css`)
 
-## 4. Shape, Space & Sizing
-
-### Corner Radius
-- **Base (`--radius`)**: `8px` (`rounded-lg`) applied to buttons, inputs, dropdowns, and menu popovers.
-- **Small**: `6px` (`rounded-md`) for badges, internal chips, and sub-controls.
-- **Card / Dialog**: `12px` – `14px` (`rounded-xl` or `rounded-2xl`) for elevated containers.
-- **Full**: `9999px` (`rounded-full`) for avatars, tag pills, and presence indicator dots.
-
-### Spacing Grid
-The application follows a strict **4px modular grid**:
-- Spacing 1 (`4px`), 2 (`8px`), 3 (`12px`), 4 (`16px`), 5 (`20px`), 6 (`24px`), 8 (`32px`).
-- Card padding: `p-4` (mobile) to `p-5` or `p-6` (desktop).
-- List density: `gap-2` to `gap-3`.
-- Section gutters: `px-4` on mobile, `px-6` to `px-8` on desktop.
-
-### Touch & Control Heights
-- Default desktop control height: `36px` (`h-9`).
-- Compact control height: `32px` (`h-8`).
-- Mobile touch target minimum: `44px` (`min-h-[44px]`, `min-w-[44px]`).
+| Class | What it does |
+|---|---|
+| `.surface-brand` | Blue gradient fill: the first stat card, primary buttons, brand squares |
+| `.app-wash` | The grey page with a soft blue glow |
+| `.soft-card` | Card with the soft blue shadow (`--shadow-soft`) |
+| `.rise` | Children fade and rise in on page load |
+| `[data-stat-card]` | Stat cards; the first in a group is filled blue |
+| `.font-mono` | Tabular numbers (Onest, so no font switch) |
 
 ---
 
-## 5. Motion & Micro-interactions
+## 4. Typography
 
-Motion in Aesthetic Interiors OMS is subtle and purposeful.
-
-| Context | Transition Properties | Duration & Timing |
-|---|---|---|
-| Hover, active press, focus states | `background-color`, `border-color`, `color`, `opacity` | `150ms ease` |
-| Dropdowns, popovers, select menus | `opacity`, `transform` (2px translateY) | `150ms ease-out` |
-| Accordions, collapsible groups | `max-height`, `grid-template-rows` | `200ms – 250ms ease` |
-| Drawers, slide-over panels, modals | `transform`, `opacity` | `250ms – 280ms cubic-bezier(0.22, 1, 0.36, 1)` |
-| Toasts & Floating alerts | `transform`, `opacity` | `250ms ease-out` |
-| Progress bars, chart reveals | `width`, stroke-dashoffset | `700ms – 1000ms ease-out` (runs once) |
-
-> **Accessibility**: Wrap dynamic motion in `@media (prefers-reduced-motion: no-preference)` or use Tailwind utility `motion-reduce:transition-none` to guarantee zero motion sickness for sensitive users.
+- **Font: Onest** everywhere, including monospace (same as befui.vercel.app). Fallback: system sans.
+- Default text 14 px (`text-sm`); table cells 13 px; helper text 12 px; badges and tracked table headings 10-11 px.
+- Page title `text-2xl font-semibold tracking-tight`; card title `text-base font-semibold`; drawer/modal title `text-base font-semibold`.
+- Use `tabular-nums` for money, dates, hours and counts.
+- Weights: 400 body, 500 labels and controls, 600 headings.
 
 ---
 
-## 6. BefUI Component Architecture
+## 5. Shape, space, size
 
-All reusable UI components live in `src/components/ui/` and adhere to BefUI conventions:
-
-1. **Variants Over Props Soup**:
-   Components utilize structured variants (e.g. `variant: 'default' | 'secondary' | 'outline' | 'ghost' | 'destructive'`) rather than an explosion of boolean props.
-2. **Compositional Design**:
-   Build complex screens by composing simple, declarative primitives:
-   ```jsx
-   <Card>
-     <CardHeader>
-       <CardTitle>Kitchen Renovation</CardTitle>
-     </CardHeader>
-     <CardContent>...</CardContent>
-   </Card>
-   ```
-3. **Self-Contained Files**:
-   Each component is clean and standalone in `src/components/ui/<component>.{jsx,tsx}`. Dependencies are limited to `clsx`, `tailwind-merge` (`@/lib/utils`), and icons.
-4. **Custom SVG Icon System (`src/components/ui/icons.tsx`)**:
-   - 24px coordinate grid.
-   - Uniform `1.75` stroke weight.
-   - `currentColor` stroke for automatic light/dark and hover adaptation.
-   - Optional stroke-draw animation when hovered via the `draw` prop.
+- Radius `8px` (`rounded-lg`) for controls; `rounded-xl`/`rounded-2xl` for cards, drawers, modals; `rounded-full` for avatars and pills.
+- 4 px grid. Card padding `p-4`; page gutters `px-4` mobile, `px-6` desktop.
+- Control height 36 px (`--control-h`), compact 32 px, mobile touch target 44 px.
+- Money and number fields clamp digits (`maxDigits`) so large amounts never hide behind the box.
 
 ---
 
-## 7. Key BefUI Components in OMS
+## 6. App shell and navigation
 
-- **Kanban (`src/components/ui/kanban.tsx`)**:
-  - Drag-and-drop task columns with keyboard accessibility (`Alt + Arrow keys`).
-  - Tone-coded column headers (To Do, In Progress, In Review, Done).
-  - Used for project task phases, agency assignments, and daily site supervisor logs.
-- **Avatar (`src/components/ui/avatar.tsx`)**:
-  - Consistent deterministic tone-hashed initial badges based on employee or client name.
-  - Presence indicator dots (`online`, `away`, `busy`, `offline`).
-- **Sidebar & AppShell (`src/components/layout/Sidebar.jsx`, `AppShell.jsx`)**:
-  - Responsive layout: persistent rail on `lg` screens, slide-out drawer on tablet/mobile.
-  - Active route highlighted with `--primary` or `--accent`.
-- **Leaderboard (`src/components/ui/leaderboard.tsx`)**:
-  - Ranked worker/agency performance board with animated proportional fill bars.
-  - Top 3 podium badges (gold, silver, bronze).
-- **StatCard & Metrics**:
-  - Clean KPI cards with subtle border, primary stat figure, and trend badge.
-- **StatusBadge**:
-  - Semantic colored pill badges for project statuses (active, on hold, completed, delayed).
+- `components/layout/AppShell.jsx`: floating rounded sidebar on `lg`, slide-over below; top bar with search (Ctrl+K), notifications, account menu; `BottomNav` on phones. Only the content pane scrolls.
+- Menu comes from `config/navigation.js`, filtered by permission. Groups: Overview, Projects & Clients, Finance & HR, Settings.
+- The page is keyed by its path, so leaving a page resets it. **Clicking the menu item you are already on does nothing** (no reload, no re-fetch).
+- Permissions: `config/permissions.js`, `PermissionGate`, `usePermission`. The owner has every permission.
 
 ---
 
-## 8. Development & Maintenance Rules
+## 7. Components (`src/components/ui`)
 
-1. **Strict Dashboard Immunity**:
-   Do **NOT** alter the core layout, colors, or structure of `DashboardPage.jsx` without explicit instruction. The dashboard maintains its verified baseline.
-2. **No Hard-coded Hex Colors in Components**:
-   Always use Tailwind CSS variable utilities (`bg-background`, `text-foreground`, `bg-card`, `border-border`, `text-muted-foreground`, `bg-primary`, `text-primary-foreground`).
-3. **Test Build Integrity**:
-   Run `npm run build` after any design token or component update to ensure zero TypeScript/JSX compilation errors.
+Every component is a BefUI component (copied as `befui-*.tsx`) or a thin wrapper that keeps the project's older prop names. Import wrappers, not the raw `befui-*` files.
+
+| Need | Use |
+|---|---|
+| Page heading | `PageHeader` |
+| Figure card | `StatCard` (first of a group is blue) |
+| Panel | `Card` |
+| Table | `Table` (`columns`, `keyField`, `pagination`) with `Pagination` (BefUI) |
+| Tabs | `Tabs` |
+| Buttons | `Button` (`variant` primary/outline/ghost/destructive, `size` xs/sm/md, `leadingIcon`, `loading`), `IconButton` |
+| Text, number, money, date, time | `Input`, `NumberInput`, `MoneyInput`, `StepperInput`, `DateInput`/`DatePicker`, `TimeInput`/`TimePicker`, `Textarea` |
+| Choices | `Select`, `SelectField`, `MultiSelect`, `Checkbox`, `Radio`, `Switch`, `StarRating` |
+| Label + error wrapper | `FormField` |
+| Search | `SearchInput` |
+| Upload | `FileDrop`, `FileInput` |
+| Status | `Badge`, `StatusBadge`, `Tag`, `Alert`, `Toast` (`ToastContext`) |
+| Loading / empty | `Skeleton`, `Spinner`, `EmptyState` |
+| Overlays | `Modal`, `Drawer`, `ConfirmDialog`, `Dropdown`, `Tooltip` |
+| People | `Avatar` |
+| Charts | `charts.tsx`, `ProgressBar`, project capsule chart (`domain/dashboard/ProjectStems`) |
+| Boards | `kanban.tsx` (the only board component) |
+| Icons | `icons.tsx` only (24 px grid, 1.75 stroke, `currentColor`). Never install an icon package. |
+
+Rules: merge classes with `cn()` from `lib/utils`; controlled inputs; no ad-hoc copies of an existing component; no raw hex.
+
+---
+
+## 8. Pop-ups: when to use which
+
+| Use a **Drawer** (half page, from the right) | Use a **Modal** (centred) |
+|---|---|
+| Viewing details of a record: agency, approval, attendance record and request, DSR entry, expense claim, salary advance, leave request, user profile, lead, receipt, payslip | Add / edit forms, confirmations, image previews and galleries, short pickers (Work Stages, Active Projects, Associated Sites, Holidays, password dialogs) |
+
+- `<Drawer size="half">`: 50 % of the screen on desktop (min 28 rem, max 44 rem), full width on phones; slides in from the right in about 0.3 s over a fading dark backdrop (`.drawer-panel-right`, `.drawer-backdrop` in `index.css`).
+- It is drawn through a portal on `document.body`, so a parent's transform or overflow cannot shift it.
+- Takes the same props as `Modal` (`title`, `subtitle`, `badge`, `footer`, `bodyClassName`). Footer holds Close plus the main action.
+- Esc and a click on the backdrop close it.
+- Sizes: `sm`, `md`, `lg`, `half`.
+
+---
+
+## 9. Screens and patterns
+
+- **Dashboard** (`DashboardPage.jsx`, `domain/PersonalDashboard.jsx`): greeting, blue stat cards, project capsule chart, holiday spotlight, workforce overview, upcoming birthdays, leave. Locked: do not restructure without being asked.
+- **List pages** (clients, projects, agencies, tasks, expenses, leads): `PageHeader` + stat cards + filter row (`SearchInput`, `Select`) + `Table` with pagination; row actions are icon buttons (view = drawer, edit = modal or form page).
+- **Forms**: `FormField` + BefUI inputs, no placeholder text in the Add User form except the password field; money and numbers use the clamped inputs.
+- **Roles page** (`NewRolePage.jsx`): the model for a clean page: details in one row, permission cards flowing in columns, sticky action bar, no hover text.
+- **Client portal** (client role): own projects, payments, site updates feed with photos.
+- **Login** (`LoginPage.jsx`): split screen. Left: blue brand panel with a tilting 3D scene (glass card with the sketched room, floating project and palette cards, turning material cube, blueprint grid), headline and chips. Right: sign-in card (name or email, password, remember me, gradient button). Phones show only the card.
+
+---
+
+## 10. Motion
+
+| Context | Timing |
+|---|---|
+| Hover, focus, press | 150 ms ease |
+| Dropdowns, popovers, toasts | 150-250 ms ease-out |
+| Drawers | 320 ms `cubic-bezier(0.22, 1, 0.36, 1)` |
+| Progress bars, chart reveals | 700 ms ease-out, once |
+| Page load | `.rise` fade-up |
+| Login scene | floating cards (6-8 s loop), cube (16 s), pointer tilt; all off under `prefers-reduced-motion` |
+
+Keyframes that must work without restarting Vite go in `src/index.css`; ones in `tailwind.config.js` need a dev-server restart.
+
+---
+
+## 11. Code layout (frontend)
+
+```
+src/
+  components/ui/       BefUI components and wrappers
+  components/domain/   feature pieces (ProjectCard, StageTimeline, HolidaySpotlight, ...)
+  components/layout/   AppShell, Sidebar, Topbar, BottomNav, CommandPalette
+  pages/               one file per screen
+  services/            one file per API area (apiClient.js adds the JWT and unwraps the envelope)
+  context/             AuthContext, ToastContext
+  hooks/               usePermission, usePagination, useQuery, ...
+  config/              navigation, permissions, roles, env
+  data/                mock data, used only when VITE_DEBUG=true
+  index.css            tokens and shared classes
+```
+
+Backend apps (`ae-oms-be`): accounts, agencies, approvals, attendance, clients, core (soft-delete base), dashboard, dsr, estimates, expenses, holidays, incentives, leads, leave, notifications, payments, payroll, portal, projects, reports, tasks. Business tables soft-delete (`is_deleted`); `Model.all_objects` includes deleted rows.
+
+---
+
+## 12. Rules for anyone (or any AI) changing the UI
+
+1. BefUI only; fetch missing components from `https://raw.githubusercontent.com/RandomKid24/befui/main/public/r/<name>.json`.
+2. Tokens only, no hex; icons only from `icons.tsx`.
+3. Keep cards compact and never delete a section without asking.
+4. Apply every UI change to all roles.
+5. Detail view = Drawer; form or confirm = Modal.
+6. Reuse `StatCard`, `Card`, `PageHeader`, `Table`; do not make a second version of anything.
+7. `npm run build` must exit 0.
+
+---
+
+## 13. Clean hand-over (removing demo data)
+
+Demo accounts and sample records come from `seed_demo`, `seed_mock_data`, `seed_payslips`. To give the client an empty system run the backend command `clear_mock_data` (see `ae-oms-be/accounts/management/commands/clear_mock_data.py`): it is a dry run until `--yes` is added, keeps roles and settings, and needs an owner account to keep or create. Take a database backup first.

@@ -5,7 +5,7 @@ import PersonalDashboard from '../components/domain/PersonalDashboard';
 
 /**
  * The route's Dashboard. Chooses by what the person may do (permissions, never role names): someone who punches in
- * but cannot see every project (a site worker or a site supervisor) gets the personal dashboard, which is built from
+ * but cannot see every project (a site employee or a site supervisor) gets the personal dashboard, which is built from
  * their own permissions. Admin and manager keep the existing dashboard exactly as it is.
  */
 export function RoleDashboard() {

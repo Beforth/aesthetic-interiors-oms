@@ -7,11 +7,8 @@ import { useToast } from '../context/ToastContext';
 import { ROLES } from '../config/roles';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { numericOnChange } from '../utils/numberInput';
-import {
-  mockProjectPaymentSchedules,
-  mockAgencyPayouts,
-} from '../data/payments';
-import { mockAgencies } from '../data/agencies';
+import { isDebug } from '../config/env';
+import { agencyService } from '../services/agencyService';
 import paymentService, { initialPaymentSettings } from '../services/paymentService';
 import { cn } from '../lib/utils';
 
@@ -21,6 +18,7 @@ import Avatar from '../components/ui/Avatar';
 import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import DataToolbar from '../components/ui/DataToolbar';
 import StatCard from '../components/ui/StatCard';
@@ -37,13 +35,13 @@ import {
   SearchIcon,
   CheckIcon,
   EyeIcon,
+  EditIcon,
   CameraIcon,
   TrashIcon,
   DownloadIcon,
   XIcon,
   ArrowLeftIcon,
   PrinterIcon,
-  ShieldCheckIcon,
 } from '../components/ui/icons';
 import DateInput from '../components/ui/DateInput';
 import MoneyInput from '../components/ui/MoneyInput';
@@ -51,6 +49,11 @@ import NumberInput from '../components/ui/NumberInput';
 import SelectField from '../components/ui/SelectField';
 import StepperInput from '../components/ui/StepperInput';
 import FileDrop from '../components/ui/FileDrop';
+import { BillFormModal, LabourFormModal } from '../components/domain/PayoutForms';
+import ClientPaymentDrawer, { ClientStatusBadge, PaymentLines } from '../components/domain/ClientPaymentDrawer';
+import LabourPayoutsPanel from '../components/domain/LabourPayoutsPanel';
+import Tabs from '../components/ui/Tabs';
+import { projectService } from '../services/projectService';
 
 export function PaymentsPage({ mode }) {
   const { currentUser } = useAuth();
@@ -71,7 +74,8 @@ export function PaymentsPage({ mode }) {
   }, [mode, location.pathname]);
 
   // Payment Configuration Settings State (the service owns the local fallback)
-  const [paymentSettings, setPaymentSettings] = useState(initialPaymentSettings);
+  // Shown only once loaded: the sample bank details must never appear on a live receipt.
+  const [paymentSettings, setPaymentSettings] = useState(() => (isDebug() ? initialPaymentSettings : {}));
 
   const handleSavePaymentSettings = async (e) => {
     e.preventDefault();
@@ -93,16 +97,21 @@ export function PaymentsPage({ mode }) {
   // ---------------------------------------------------------------------------
   // 1. CLIENT PAYMENT SCHEDULES STATE (Received Mode)
   // ---------------------------------------------------------------------------
-  const [schedules, setSchedules] = useState(mockProjectPaymentSchedules);
+  const [schedules, setSchedules] = useState([]);
 
   const refreshSchedules = async () => {
     const rows = await paymentService.getSchedules();
-    setSchedules(Array.isArray(rows) ? rows : mockProjectPaymentSchedules);
+    setSchedules(Array.isArray(rows) ? rows : []);
     return rows;
   };
 
   // Selected site filter ('all' or specific projectId)
-  const [selectedProjectId, setSelectedProjectId] = useState('all');
+  // Opened from a project (`?project=12`): start filtered to that project.
+  const projectFromLink = useMemo(() => {
+    const raw = new URLSearchParams(location.search).get('project');
+    return raw && /^\d+$/.test(raw) ? `P${Number(raw)}` : 'all';
+  }, [location.search]);
+  const [selectedProjectId, setSelectedProjectId] = useState(projectFromLink);
 
   const currentSchedule = useMemo(() => {
     if (selectedProjectId === 'all') return schedules[0] || null;
@@ -143,8 +152,9 @@ export function PaymentsPage({ mode }) {
     let totalCollected = 0;
     schedules.forEach((s) => {
       totalBudget += s.totalCost || 0;
+      // part payments count too: what is collected is what the client has actually paid
       (s.installments || []).forEach((inst) => {
-        if (inst.status === 'paid') totalCollected += Number(inst.paidAmount || inst.amount || 0);
+        totalCollected += Number(inst.paidAmount || 0);
       });
     });
     return {
@@ -198,6 +208,7 @@ export function PaymentsPage({ mode }) {
     return {
       all: base.length,
       paid: base.filter((i) => i.status === 'paid').length,
+      partially_paid: base.filter((i) => i.status === 'partially_paid').length,
       pending: base.filter((i) => i.status === 'pending').length,
       overdue: base.filter((i) => i.status === 'overdue').length,
     };
@@ -238,15 +249,29 @@ export function PaymentsPage({ mode }) {
   // ---------------------------------------------------------------------------
   // 2. AGENCY PAYOUTS STATE (Pay Mode)
   // ---------------------------------------------------------------------------
-  const [agencyPayouts, setAgencyPayouts] = useState(mockAgencyPayouts);
+  const [agencyPayouts, setAgencyPayouts] = useState([]);
+  const [agencyList, setAgencyList] = useState([]);
+  const [allProjects, setAllProjects] = useState([]);
+  // Pay is split by who is paid: agencies (stage work), vendors (material) and labour (employees)
+  const [payTab, setPayTab] = useState(() => {
+    const view = new URLSearchParams(location.search).get('view');
+    return ['agency', 'vendor', 'labour'].includes(view) ? view : 'agency';
+  });
+  const tabPayouts = useMemo(
+    () => agencyPayouts.filter((item) => (item.agencyKind || 'agency') === payTab),
+    [agencyPayouts, payTab]
+  );
+  // The bill money is being paid against, and what is being paid
+  const [payingBill, setPayingBill] = useState(null);
+  const [billPayment, setBillPayment] = useState({ amount: '', paymentDate: '', paymentMode: 'Bank Transfer' });
 
   const refreshAgencyPayouts = async () => {
     const rows = await paymentService.getAgencyPayouts();
-    setAgencyPayouts(Array.isArray(rows) ? rows : mockAgencyPayouts);
+    setAgencyPayouts(Array.isArray(rows) ? rows : []);
     return rows;
   };
 
-  // Load payment data once on mount; the service falls back to local sample data.
+  // Load payment data once on mount: real records only in live mode (sample data is for debug mode).
   useEffect(() => {
     let active = true;
     (async () => {
@@ -260,6 +285,10 @@ export function PaymentsPage({ mode }) {
         if (settings) setPaymentSettings(settings);
         if (Array.isArray(scheduleRows)) setSchedules(scheduleRows);
         if (Array.isArray(payoutRows)) setAgencyPayouts(payoutRows);
+        const agencyRows = await agencyService.getAllAgencies().catch(() => []);
+        if (active) setAgencyList(agencyRows || []);
+        const projectRows = await Promise.resolve(projectService.getAllProjects()).catch(() => []);
+        if (active) setAllProjects(Array.isArray(projectRows) ? projectRows : []);
       } catch (err) {
         if (active) toastRef.current.error(err?.message || 'Failed to load payment data');
       }
@@ -272,14 +301,14 @@ export function PaymentsPage({ mode }) {
   // Agency Filters
   const [agencySearch, setAgencySearch] = useState('');
   const [agencyStatusFilter, setAgencyStatusFilter] = useState('all');
-  const [agencyProjectFilter, setAgencyProjectFilter] = useState('all');
+  const [agencyProjectFilter, setAgencyProjectFilter] = useState(projectFromLink);
   const [agencyMethodFilter, setAgencyMethodFilter] = useState('all');
   const [agencySort, setAgencySort] = useState('newest');
   const [agencyPage, setAgencyPage] = useState(1);
   const [agencyRowsPerPage, setAgencyRowsPerPage] = useState(10);
 
   const filteredAgencyPayouts = useMemo(() => {
-    const list = agencyPayouts.filter((item) => {
+    const list = tabPayouts.filter((item) => {
       if (agencyProjectFilter !== 'all' && item.projectId !== agencyProjectFilter) return false;
       if (agencyStatusFilter !== 'all' && item.status !== agencyStatusFilter) return false;
       if (agencyMethodFilter !== 'all') {
@@ -306,22 +335,22 @@ export function PaymentsPage({ mode }) {
     });
 
     return list;
-  }, [agencyPayouts, agencyProjectFilter, agencyStatusFilter, agencyMethodFilter, agencySearch, agencySort]);
+  }, [tabPayouts, agencyProjectFilter, agencyStatusFilter, agencyMethodFilter, agencySearch, agencySort]);
 
   const agencyTotals = useMemo(() => {
-    const totalBilled = agencyPayouts.reduce((sum, item) => sum + (item.billAmount || 0), 0);
-    const totalCleared = agencyPayouts.reduce((sum, item) => sum + (item.paidAmount || 0), 0);
+    const totalBilled = tabPayouts.reduce((sum, item) => sum + (item.billAmount || 0), 0);
+    const totalCleared = tabPayouts.reduce((sum, item) => sum + (item.paidAmount || 0), 0);
     const totalDue = Math.max(0, totalBilled - totalCleared);
-    const activeAgencies = new Set(agencyPayouts.map((a) => a.agencyName)).size;
+    const activeAgencies = new Set(tabPayouts.map((a) => a.agencyName)).size;
     return { totalBilled, totalCleared, totalDue, activeAgencies };
-  }, [agencyPayouts]);
+  }, [tabPayouts]);
 
   const agencyStatusCounts = useMemo(() => ({
-    all: agencyPayouts.length,
-    paid: agencyPayouts.filter((a) => a.status === 'paid').length,
-    partially_paid: agencyPayouts.filter((a) => a.status === 'partially_paid').length,
-    pending: agencyPayouts.filter((a) => a.status === 'pending').length,
-  }), [agencyPayouts]);
+    all: tabPayouts.length,
+    paid: tabPayouts.filter((a) => a.status === 'paid').length,
+    partially_paid: tabPayouts.filter((a) => a.status === 'partially_paid').length,
+    pending: tabPayouts.filter((a) => a.status === 'pending').length,
+  }), [tabPayouts]);
 
   const paginatedAgencyPayouts = useMemo(() => {
     const start = (agencyPage - 1) * agencyRowsPerPage;
@@ -344,23 +373,31 @@ export function PaymentsPage({ mode }) {
     setDeleteTarget(null);
   };
 
-  const handleOpenAgencyPayment = () => {
-    const firstAg = mockAgencies[0];
-    setAgencyForm({
-      agencyId: firstAg?.id || 'a1',
-      agencyName: firstAg?.name || 'Apex False Ceiling',
-      trade: firstAg?.trade || 'Ceiling',
-      projectId: schedules[0]?.projectId || 'P1',
-      invoiceNumber: `INV-AGC-${Date.now().toString().slice(-4)}`,
-      billAmount: 120000,
-      paidAmount: 80000,
-      dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
-      paymentDate: new Date().toISOString().split('T')[0],
+  const openBillPayment = (bill) => {
+    setPayingBill(bill);
+    setBillPayment({
+      amount: String(bill.pendingBalance),
+      paymentDate: new Date().toLocaleDateString('en-CA'),
       paymentMode: 'Bank Transfer',
-      workStage: 'Framing & Boarding Stage Bill',
-      proof: null,
     });
-    setIsRecordAgencyOpen(true);
+  };
+
+  const handlePayBill = async (e) => {
+    e.preventDefault();
+    if (!Number(billPayment.amount)) return;
+    try {
+      await paymentService.payAgencyPayout(payingBill.id, billPayment);
+      await refreshAgencyPayouts();
+      toast.success(`Payment to ${payingBill.agencyName} recorded`);
+      setPayingBill(null);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to record the payment');
+    }
+  };
+
+  const handleOpenAgencyPayment = () => {
+    if (payTab === 'labour') setLabourFormOpen(true);
+    else setBillFormKind(payTab);
   };
 
   const handleExportAgencyCSV = () => {
@@ -387,239 +424,265 @@ export function PaymentsPage({ mode }) {
     toast.success(`Exported ${filteredAgencyPayouts.length} agency records`);
   };
 
-  // 3. SIMPLIFIED PAYMENT FORM MODAL (Create & View/Edit in Received mode)
+  // 3. CLIENT INSTALLMENT DETAILS, RECORDING PAYMENTS AND EDITING THE SCHEDULE (Received mode)
   // ---------------------------------------------------------------------------
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [previewImageModal, setPreviewImageModal] = useState(null);
   const [viewingReceipt, setViewingReceipt] = useState(null);
+  // The installment whose details are open (clicking a row), or 'pick' when "Record Payment" asks which one was paid
+  const [detailId, setDetailId] = useState(null);
+  const [savingPlan, setSavingPlan] = useState(false);
+
+  const detailItem = detailId && detailId !== 'pick'
+    ? allClientPayments.find((item) => item.id === detailId) || null
+    : null;
+  const detailSchedule = detailItem ? schedules.find((s) => s.projectId === detailItem.projectId) || null : null;
+  const unpaidChoices = useMemo(
+    () => allClientPayments
+      .filter((item) => item.status !== 'paid')
+      .filter((item) => selectedProjectId === 'all' || item.projectId === selectedProjectId),
+    [allClientPayments, selectedProjectId]
+  );
+
+  const openClientReceipt = (item) => setViewingReceipt({ ...item, variant: 'receipt' });
 
   const [paymentForm, setPaymentForm] = useState({
-    projectId: 'P1',
+    projectId: '',
     projectName: '',
     clientName: '',
-    totalCost: 40000,
+    totalCost: '',
     advancePercentage: 10,
     installmentsCount: 1,
+    hasPayments: false,
     installments: [],
   });
 
-  // Helper to open the simplified payment modal prefilled with target schedule
+  const dueIn = (days) => new Date(Date.now() + days * 86400000).toLocaleDateString('en-CA');
+  const rowKeyRef = useRef(0);
+  const newKey = () => `new-${Date.now()}-${(rowKeyRef.current += 1)}`;
+
+  /**
+   * An advance (advance % of the contract) plus `count` equal installments for the rest; the amounts always add up to
+   * the contract. Titles and dates already typed in are kept by position.
+   */
+  const splitSchedule = (cost, advPct, count, existing = []) => {
+    const total = Math.max(0, Number(cost) || 0);
+    const pct = Math.max(0, Math.min(100, Number(advPct) || 0));
+    const advance = Math.round((total * pct) / 100);
+    const rest = Math.max(0, total - advance);
+    const n = Math.max(1, Math.min(12, parseInt(count, 10) || 1));
+    const each = Math.floor(rest / n);
+    const rows = [];
+    if (pct > 0) {
+      rows.push({ title: `Booking Advance (${pct}%)`, amount: advance, dueDate: dueIn(7) });
+    }
+    for (let i = 0; i < n; i += 1) {
+      rows.push({
+        title: `Installment ${i + 1}`,
+        amount: i === n - 1 ? total - advance - each * (n - 1) : each,
+        dueDate: dueIn((i + 1) * 20),
+      });
+    }
+    return rows.map((row, i) => {
+      const old = existing[i];
+      const keepTitle = old && old.title && !/^(Installment \d+|Booking Advance \(.*\))$/.test(old.title);
+      return {
+        key: old?.key || newKey(),
+        id: old?.id || null,
+        title: keepTitle ? old.title : row.title,
+        amount: row.amount,
+        dueDate: old?.dueDate || row.dueDate,
+        paidAmount: 0,
+        status: 'pending',
+        payments: [],
+      };
+    });
+  };
+
+  // Open the schedule editor for a project: its installments as they are, or a fresh split when it has none yet
   const handleOpenPaymentModal = (targetSchedule = null) => {
     const schedule = targetSchedule || currentSchedule || schedules[0];
-    const totalCost = schedule?.totalCost || 40000;
-    const advPct = 10;
-    const remaining = Math.max(0, totalCost - Math.round((totalCost * advPct) / 100));
-
-    // Always start with a single installment; admin can add more if needed
-    const instList = [
-      {
-        id: 'inst-1',
-        title: 'Installment 1',
-        percentage: 100,
-        amount: remaining,
-        status: 'pending',
-        dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
-        paidDate: '',
-        paymentMode: 'Bank Transfer',
-        paymentProof: null,
-        paymentProofName: '',
-      },
-    ];
-
+    const totalCost = schedule?.totalCost || 0;
+    const advPct = Number(paymentSettings?.defaultAdvancePercent) || 10;
+    const existing = (schedule?.installments || []).map((inst) => ({
+      key: String(inst.id),
+      id: inst.id,
+      title: inst.title,
+      amount: inst.amount,
+      dueDate: inst.dueDate,
+      paidAmount: inst.paidAmount || 0,
+      status: inst.status,
+      payments: inst.payments || [],
+    }));
+    const installments = existing.length ? existing : splitSchedule(totalCost, advPct, 1);
     setPaymentForm({
-      projectId: schedule?.projectId || 'P1',
+      projectId: schedule?.projectId || '',
       projectName: schedule?.projectName || '',
       clientName: schedule?.clientName || '',
       totalCost,
       advancePercentage: advPct,
-      installmentsCount: 1,
-      installments: instList,
+      installmentsCount: Math.max(1, installments.length - (advPct > 0 && !existing.length ? 1 : 0)),
+      hasPayments: existing.some((inst) => inst.paidAmount > 0),
+      installments,
     });
     setIsPaymentModalOpen(true);
   };
 
-  // Recalculate installments when budget or advance % changes
+  const handleEditScheduleFor = (projectId) => {
+    setDetailId(null);
+    handleOpenPaymentModal(schedules.find((s) => s.projectId === projectId));
+  };
+
+  // Before any payment, the contract, advance % and count re-split the whole schedule
   const handleRecalculateBudget = (newCost, newAdvPct) => {
-    const cost = parseFloat(String(newCost).replace(/,/g, '')) || 0;
-    const advPct = parseFloat(newAdvPct) || 0;
-    const advAmt = Math.round((cost * advPct) / 100);
-    const remaining = Math.max(0, cost - advAmt);
-
-    const updatedInst = paymentForm.installments.map((inst) => {
-      const pct = parseFloat(inst.percentage) || 0;
-      return {
-        ...inst,
-        amount: Math.round((remaining * pct) / 100),
-      };
-    });
-
     setPaymentForm((prev) => ({
       ...prev,
       totalCost: newCost,
       advancePercentage: newAdvPct,
-      installments: updatedInst,
+      installments: prev.hasPayments
+        ? prev.installments
+        : splitSchedule(newCost, newAdvPct, prev.installmentsCount, prev.installments),
     }));
   };
 
-  // Recalculate installments when count changes
   const handleInstallmentsCountChange = (countVal) => {
     const count = Math.max(1, Math.min(12, parseInt(countVal, 10) || 1));
-    const cost = parseFloat(paymentForm.totalCost) || 0;
-    const advPct = parseFloat(paymentForm.advancePercentage) || 0;
-    const advAmt = Math.round((cost * advPct) / 100);
-    const remaining = Math.max(0, cost - advAmt);
-
-    const equalPct = Math.floor(100 / count);
-    const remainder = 100 - equalPct * count;
-
-    const newInst = [];
-    for (let i = 0; i < count; i++) {
-      const isLast = i === count - 1;
-      const pct = isLast ? equalPct + remainder : equalPct;
-      const amt = Math.round((remaining * pct) / 100);
-      const existing = paymentForm.installments[i];
-
-      newInst.push({
-        id: existing?.id || `inst-${i + 1}`,
-        title: existing?.title || `Installment ${i + 1}`,
-        percentage: pct,
-        amount: amt,
-        status: existing?.status || 'pending',
-        dueDate: existing?.dueDate || new Date(Date.now() + (i + 1) * 15 * 86400000).toISOString().split('T')[0],
-        paidDate: existing?.paidDate || '',
-        paymentMode: existing?.paymentMode || 'Bank Transfer',
-        paymentProof: existing?.paymentProof || null,
-        paymentProofName: existing?.paymentProofName || '',
-      });
-    }
-
     setPaymentForm((prev) => ({
       ...prev,
       installmentsCount: count,
-      installments: newInst,
+      installments: splitSchedule(prev.totalCost, prev.advancePercentage, count, prev.installments),
+    }));
+  };
+
+  const updatePlanRow = (idx, changes) => {
+    setPaymentForm((prev) => {
+      const installments = [...prev.installments];
+      installments[idx] = { ...installments[idx], ...changes };
+      return { ...prev, installments };
+    });
+  };
+
+  const handleAddInstallment = () => {
+    if (!paymentForm.hasPayments) {
+      handleInstallmentsCountChange(paymentForm.installmentsCount + 1);
+      return;
+    }
+    setPaymentForm((prev) => ({
+      ...prev,
+      installments: [
+        ...prev.installments,
+        {
+          key: newKey(),
+          id: null,
+          title: `Installment ${prev.installments.length + 1}`,
+          amount: 0,
+          dueDate: dueIn(30),
+          paidAmount: 0,
+          status: 'pending',
+          payments: [],
+        },
+      ],
     }));
   };
 
   const handleRemoveInstallment = (removeIdx) => {
-    if (paymentForm.installments.length <= 1) return;
-
-    const remaining = paymentForm.installments.filter((_, i) => i !== removeIdx);
-    const count = remaining.length;
-    const equalPct = Math.floor(100 / count);
-    const remainder = 100 - equalPct * count;
-
-    const rebalanced = remaining.map((inst, i) => {
-      const pct = i === count - 1 ? equalPct + remainder : equalPct;
-      const isAutoTitle = /^Installment \d+$/.test(inst.title || '');
-      return {
-        ...inst,
-        title: isAutoTitle ? `Installment ${i + 1}` : inst.title,
-        percentage: pct,
-        amount: Math.round((modalRemVal * pct) / 100),
-      };
-    });
-
-    setPaymentForm((prev) => ({
-      ...prev,
-      installmentsCount: count,
-      installments: rebalanced,
-    }));
+    const row = paymentForm.installments[removeIdx];
+    if (!row || Number(row.paidAmount) > 0 || paymentForm.installments.length <= 1) return;
+    if (!paymentForm.hasPayments) {
+      const kept = paymentForm.installments.filter((_, i) => i !== removeIdx);
+      const count = Math.max(1, kept.length - (Number(paymentForm.advancePercentage) > 0 ? 1 : 0));
+      setPaymentForm((prev) => ({
+        ...prev,
+        installmentsCount: count,
+        installments: splitSchedule(prev.totalCost, prev.advancePercentage, count, kept),
+      }));
+      return;
+    }
+    setPaymentForm((prev) => ({ ...prev, installments: prev.installments.filter((_, i) => i !== removeIdx) }));
   };
 
-  // Save the simplified payment form through the payment service
+  // After payments: share what the paid-in-full installments do not cover equally over the others
+  const handleSpreadBalance = () => {
+    setPaymentForm((prev) => {
+      const cost = Number(String(prev.totalCost).replace(/,/g, '')) || 0;
+      const isLocked = (row) => Number(row.paidAmount) > 0 && Number(row.paidAmount) >= Number(row.amount);
+      const lockedTotal = prev.installments.filter(isLocked).reduce((sum, row) => sum + Number(row.amount || 0), 0);
+      const open = prev.installments.filter((row) => !isLocked(row));
+      if (!open.length) return prev;
+      const rest = Math.max(0, cost - lockedTotal);
+      const each = Math.floor(rest / open.length);
+      let seen = 0;
+      return {
+        ...prev,
+        installments: prev.installments.map((row) => {
+          if (isLocked(row)) return row;
+          seen += 1;
+          return { ...row, amount: seen === open.length ? rest - each * (open.length - 1) : each };
+        }),
+      };
+    });
+  };
+
+  // Save the schedule. Recorded payments are always kept: paid installments stay as they are.
   const handleSavePaymentForm = async (e) => {
-    e.preventDefault();
+    e?.preventDefault?.();
+    const totalCost = parseFloat(String(paymentForm.totalCost).replace(/,/g, '')) || 0;
+    const planned = paymentForm.installments.reduce((sum, inst) => sum + (Number(inst.amount) || 0), 0);
+    if (totalCost <= 0) {
+      toast.error('Enter the contract value.');
+      return;
+    }
+    if (Math.abs(planned - totalCost) > 0.005) {
+      toast.error(
+        `The installments add up to ${formatCurrency(planned)} but the contract value is ${formatCurrency(totalCost)}. Make them equal before saving.`
+      );
+      return;
+    }
+    if (paymentForm.installments.some((inst) => !(Number(inst.amount) > 0) || !inst.dueDate)) {
+      toast.error('Every installment needs an amount above zero and a due date.');
+      return;
+    }
+    setSavingPlan(true);
     try {
       const rows = await paymentService.savePaymentPlan(paymentForm.projectId, {
-        ...paymentForm,
-        totalCost: parseFloat(String(paymentForm.totalCost).replace(/,/g, '')) || 0,
+        totalCost,
+        installments: paymentForm.installments,
       });
       if (Array.isArray(rows)) {
         setSchedules(rows);
       } else {
         await refreshSchedules();
       }
-      toast.success('Payment plan & installments updated successfully!');
+      toast.success('Payment schedule saved. Recorded payments were kept as they are.');
       setIsPaymentModalOpen(false);
     } catch (err) {
-      toast.error(err?.message || 'Failed to save payment plan');
+      toast.error(err?.message || 'Failed to save the payment schedule');
+    } finally {
+      setSavingPlan(false);
     }
   };
 
   // ---------------------------------------------------------------------------
   // 4. AGENCY RECORD PAYMENT MODAL (Simplified)
   // ---------------------------------------------------------------------------
-  const [isRecordAgencyOpen, setIsRecordAgencyOpen] = useState(false);
-  const [agencyForm, setAgencyForm] = useState({
-    agencyId: 'a1',
-    agencyName: 'Apex False Ceiling',
-    trade: 'Ceiling',
-    projectId: 'P1',
-    invoiceNumber: '',
-    billAmount: '',
-    paidAmount: '',
-    dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
-    paymentDate: new Date().toISOString().split('T')[0],
-    paymentMode: 'Bank Transfer',
-    workStage: '',
-    proof: null,
-  });
-
-  const handleSaveAgencyPayout = async (e) => {
-    e.preventDefault();
-    if (!agencyForm.invoiceNumber.trim()) {
-      toast.error('Please enter an invoice number');
-      return;
-    }
-    const billed = parseFloat(agencyForm.billAmount) || 0;
-    const paid = parseFloat(agencyForm.paidAmount) || 0;
-    const targetProj = schedules.find((s) => s.projectId === agencyForm.projectId);
-
-    try {
-      await paymentService.createAgencyPayout({
-        agencyId: agencyForm.agencyId,
-        agencyName: agencyForm.agencyName,
-        trade: agencyForm.trade,
-        projectId: agencyForm.projectId,
-        projectName: targetProj?.projectName || 'Indiranagar 4BHK Luxury Villa',
-        invoiceNumber: agencyForm.invoiceNumber.trim(),
-        billAmount: billed,
-        paidAmount: paid,
-        dueDate: agencyForm.dueDate,
-        paymentDate: agencyForm.paymentDate,
-        paymentMode: agencyForm.paymentMode,
-        workStage: agencyForm.workStage || 'Site Trade Clearance',
-        proof: agencyForm.proof,
-      });
-      await refreshAgencyPayouts();
-      toast.success(`Agency bill ${agencyForm.invoiceNumber.trim()} recorded successfully!`);
-      setIsRecordAgencyOpen(false);
-    } catch (err) {
-      toast.error(err?.message || 'Failed to record agency bill');
-    }
-  };
-
-  // Calculated values for Payment Form modal
-  const modalCost = parseFloat(paymentForm.totalCost) || 0;
-  const modalAdvPct = parseFloat(paymentForm.advancePercentage) || 0;
-  const modalAdvVal = Math.round((modalCost * modalAdvPct) / 100);
-  const modalRemVal = Math.max(0, modalCost - modalAdvVal);
+  // New bills and labour payouts are recorded with the shared forms (PayoutForms), which start empty.
+  const [billFormKind, setBillFormKind] = useState(null); // 'agency' | 'vendor' while the bill form is open
+  const [editingBill, setEditingBill] = useState(null); // the bill being edited, or null when recording a new one
+  const [labourFormOpen, setLabourFormOpen] = useState(false);
+  const [labourReload, setLabourReload] = useState(0);
 
   // ---------------------------------------------------------------------------
   // FULL-SCREEN VIEW: RECORD / EDIT CLIENT PAYMENT PLAN (Received Mode)
   // ---------------------------------------------------------------------------
   if (currentView === 'received' && isPaymentModalOpen) {
+    const contractValue = parseFloat(String(paymentForm.totalCost).replace(/,/g, '')) || 0;
     const plannedTotal = paymentForm.installments.reduce(
       (sum, inst) => sum + (Number(inst.amount) || 0),
       0
     );
-    const paidTotal = paymentForm.installments
-      .filter((inst) => inst.status === 'paid')
-      .reduce((sum, inst) => sum + (Number(inst.amount) || 0), 0);
-    const pctTotal = paymentForm.installments.reduce(
-      (sum, inst) => sum + (Number(inst.percentage) || 0),
-      0
-    );
+    const paidTotal = paymentForm.installments.reduce((sum, inst) => sum + (Number(inst.paidAmount) || 0), 0);
+    const difference = contractValue - plannedTotal;
+    const isLocked = (inst) => Number(inst.paidAmount) > 0 && Number(inst.paidAmount) >= Number(inst.amount);
 
     return (
       <div className="space-y-6 pb-24 animate-in fade-in duration-200">
@@ -631,16 +694,18 @@ export function PaymentsPage({ mode }) {
               onClick={() => setIsPaymentModalOpen(false)}
               className="p-2 rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
               aria-label="Back to received payments"
+              data-page-back
               data-no-tooltip
             >
               <ArrowLeftIcon className="size-4" />
             </button>
             <div>
               <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                Record Client Payment
+                Payment Schedule
               </h1>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Set the contract value, advance, and installment clearances for this project.
+                Set the contract value and the installments the client pays. To record money received, open the
+                installment on the Received list.
               </p>
             </div>
           </div>
@@ -659,10 +724,11 @@ export function PaymentsPage({ mode }) {
               variant="primary"
               size="sm"
               onClick={handleSavePaymentForm}
+              disabled={savingPlan}
               className="flex items-center gap-1.5 font-semibold"
             >
               <SaveIcon className="size-4" />
-              <span>Save Schedule</span>
+              <span>{savingPlan ? 'Saving...' : 'Save Schedule'}</span>
             </Button>
           </div>
         </div>
@@ -704,9 +770,8 @@ export function PaymentsPage({ mode }) {
                   Contract Budget (₹) *
                 </label>
                 <MoneyInput
-                 
                   required
-                  min="1000"
+                  min="1"
                   value={paymentForm.totalCost}
                   onChange={(e) =>
                     handleRecalculateBudget(e.target.value, paymentForm.advancePercentage)
@@ -723,10 +788,9 @@ export function PaymentsPage({ mode }) {
                   </label>
                   <div className="relative">
                     <NumberInput
-                     
                       min="0"
                       max="100"
-                      required
+                      disabled={paymentForm.hasPayments}
                       value={paymentForm.advancePercentage}
                       onChange={(e) =>
                         handleRecalculateBudget(paymentForm.totalCost, e.target.value)
@@ -743,37 +807,37 @@ export function PaymentsPage({ mode }) {
                   <label className="block text-xs font-medium text-foreground mb-1.5">
                     Count
                   </label>
-                  <StepperInput
-                   
-                    min="1"
-                    max="12"
-                    required
-                    value={paymentForm.installmentsCount}
-                    onChange={(e) => handleInstallmentsCountChange(e.target.value)}
-                   
-                  />
+                  <fieldset disabled={paymentForm.hasPayments} className="m-0 min-w-0 border-0 p-0 disabled:opacity-50">
+                    <StepperInput
+                      min="1"
+                      max="12"
+                      value={paymentForm.installmentsCount}
+                      onChange={(e) => handleInstallmentsCountChange(e.target.value)}
+                    />
+                  </fieldset>
                 </div>
               </div>
             </div>
 
+            {paymentForm.hasPayments && (
+              <div className="mx-5 mb-4 rounded-lg border border-info/30 bg-info/10 px-3 py-2.5 text-[11px] text-foreground">
+                Payments have already been recorded for this project, so the schedule is not rebuilt. Installments
+                paid in full are locked. An installment paid in part keeps at least what was paid and cannot be
+                removed. You can change the amounts, names and dates of the unpaid installments, add new ones or
+                remove unpaid ones, as long as they add up to the contract value.
+              </div>
+            )}
+
             <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-border border-t border-border bg-muted/20">
               <div className="px-5 py-3">
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground block">
-                  Advance
+                  Contract
                 </span>
                 <span className="text-sm font-bold font-mono text-foreground">
-                  {formatCurrency(modalAdvVal)}
+                  {formatCurrency(contractValue)}
                 </span>
               </div>
               <div className="px-5 py-3">
-                <span className="text-[10px] uppercase tracking-wider text-muted-foreground block">
-                  Remaining
-                </span>
-                <span className="text-sm font-bold font-mono text-foreground">
-                  {formatCurrency(modalRemVal)}
-                </span>
-              </div>
-              <div className="px-5 py-3 border-t lg:border-t-0 border-border">
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground block">
                   Planned
                 </span>
@@ -783,7 +847,15 @@ export function PaymentsPage({ mode }) {
               </div>
               <div className="px-5 py-3 border-t lg:border-t-0 border-border">
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground block">
-                  Cleared
+                  Difference
+                </span>
+                <span className={cn('text-sm font-bold font-mono', difference === 0 ? 'text-foreground' : 'text-warning')}>
+                  {formatCurrency(difference)}
+                </span>
+              </div>
+              <div className="px-5 py-3 border-t lg:border-t-0 border-border">
+                <span className="text-[10px] uppercase tracking-wider text-muted-foreground block">
+                  Received
                 </span>
                 <span className="text-sm font-bold font-mono text-success">
                   {formatCurrency(paidTotal)}
@@ -797,255 +869,115 @@ export function PaymentsPage({ mode }) {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 px-5 py-3.5 border-b border-border bg-muted/10">
               <h2 className="text-sm font-semibold text-foreground">Installments</h2>
               <span className="text-[11px] text-muted-foreground">
-                Mark an installment paid to add paid date, mode and proof.
+                The status follows the money recorded against each installment.
               </span>
             </div>
 
             <div className="divide-y divide-border">
-              {paymentForm.installments.map((inst, idx) => (
-                <div key={inst.id || idx} className="px-5 py-4 space-y-3.5">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-                    <div className="flex items-center gap-2.5 min-w-[170px] flex-1">
-                      <span className="size-6 rounded-full bg-primary/10 text-primary font-bold text-[11px] flex items-center justify-center shrink-0">
-                        {idx + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <input
-                          type="text"
-                          value={inst.title}
-                          onChange={(e) => {
-                            const updated = [...paymentForm.installments];
-                            updated[idx] = { ...updated[idx], title: e.target.value };
-                            setPaymentForm({ ...paymentForm, installments: updated });
-                          }}
-                          onBlur={() => {
-                            if (!inst.title.trim()) {
-                              const updated = [...paymentForm.installments];
-                              updated[idx] = { ...updated[idx], title: `Installment ${idx + 1}` };
-                              setPaymentForm({ ...paymentForm, installments: updated });
-                            }
-                          }}
-                          placeholder={`Installment ${idx + 1}`}
-                          aria-label={`Installment ${idx + 1} name`}
-                          className="w-full max-w-[170px] -ml-1 px-1 py-0.5 text-xs font-semibold text-foreground bg-transparent border border-transparent hover:border-border focus:border-border rounded transition-colors focus:outline-none"
-                        />
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          <div className="relative w-24">
-                            <NumberInput
-                             
-                              min="0"
-                              max="100"
-                              value={inst.percentage}
-                              placeholder="0"
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const newPct = parseFloat(raw) || 0;
-                                const updated = [...paymentForm.installments];
-                                const amt = Math.round((modalRemVal * newPct) / 100);
-                                updated[idx] = {
-                                  ...updated[idx],
-                                  percentage: raw === '' ? '' : newPct,
-                                  amount: amt,
-                                };
-                                setPaymentForm({ ...paymentForm, installments: updated });
-                              }}
-                              className="w-full"
-                              title="Percentage of remaining balance"
-                            />
-                            <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground font-semibold">
-                              %
-                            </span>
-                          </div>
-                          <span className="text-[10px] text-muted-foreground">of remaining</span>
+              {paymentForm.installments.map((inst, idx) => {
+                const locked = isLocked(inst);
+                const paid = Number(inst.paidAmount) || 0;
+                const share = contractValue > 0 ? Math.round(((Number(inst.amount) || 0) / contractValue) * 1000) / 10 : 0;
+                return (
+                  <div key={inst.key || inst.id || idx} className="px-5 py-4 space-y-2">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+                      <div className="flex items-center gap-2.5 min-w-[170px] flex-1">
+                        <span className="size-6 rounded-full bg-primary/10 text-primary font-bold text-[11px] flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <input
+                            type="text"
+                            value={inst.title}
+                            disabled={locked}
+                            onChange={(e) => updatePlanRow(idx, { title: e.target.value })}
+                            onBlur={() => {
+                              if (!String(inst.title || '').trim()) updatePlanRow(idx, { title: `Installment ${idx + 1}` });
+                            }}
+                            placeholder={`Installment ${idx + 1}`}
+                            aria-label={`Installment ${idx + 1} name`}
+                            className="w-full max-w-[220px] -ml-1 px-1 py-0.5 text-xs font-semibold text-foreground bg-transparent border border-transparent hover:border-border focus:border-border rounded transition-colors focus:outline-none disabled:hover:border-transparent"
+                          />
+                          <span className="block text-[10px] text-muted-foreground mt-0.5">
+                            {share}% of the contract
+                          </span>
                         </div>
                       </div>
-                    </div>
 
-                    <span className="font-mono font-bold text-xs text-foreground px-2.5 py-1 rounded-md bg-muted border border-border">
-                      {formatCurrency(inst.amount)}
-                    </span>
-
-                    <div className="flex flex-wrap items-center gap-2 ml-auto">
-                      <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                        Due
-                        <DateInput
-                         
-                          value={inst.dueDate}
-                          onChange={(e) => {
-                            const updated = [...paymentForm.installments];
-                            updated[idx] = { ...updated[idx], dueDate: e.target.value };
-                            setPaymentForm({ ...paymentForm, installments: updated });
-                          }}
-                          className="w-auto min-w-[9.5rem]"
-                        />
-                      </label>
-
-                      <SelectField
-                        value={inst.status}
-                        onChange={(e) => {
-                          const updated = [...paymentForm.installments];
-                          updated[idx] = {
-                            ...updated[idx],
-                            status: e.target.value,
-                            paidDate:
-                              e.target.value === 'paid'
-                                ? inst.paidDate || new Date().toISOString().split('T')[0]
-                                : '',
-                          };
-                          setPaymentForm({ ...paymentForm, installments: updated });
-                        }}
-                        className={cn(
-                          'h-8 px-2 rounded-md border text-[11px] font-semibold focus:ring-1 focus:ring-primary focus:outline-none cursor-pointer',
-                          inst.status === 'paid'
-                            ? 'bg-success/10 text-success border-success/30'
-                            : inst.status === 'overdue'
-                            ? 'bg-destructive/10 text-destructive border-destructive/30'
-                            : 'bg-background text-foreground border-border'
-                        )}
-                      >
-                        <option value="pending">Pending</option>
-                        <option value="paid">Paid</option>
-                        <option value="overdue">Overdue</option>
-                      </SelectField>
-
-                      {paymentForm.installments.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveInstallment(idx)}
-                          className="size-8 inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors cursor-pointer"
-                          aria-label="Remove installment"
-                          data-no-tooltip
-                        >
-                          <TrashIcon className="size-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {inst.status === 'paid' && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-border/60 pt-3 pl-0 sm:pl-8">
-                      <label className="block">
-                        <span className="text-[10px] uppercase tracking-wider text-muted-foreground block mb-1">
-                          Paid Date
-                        </span>
-                        <DateInput
-                         
-                          value={inst.paidDate}
-                          onChange={(e) => {
-                            const updated = [...paymentForm.installments];
-                            updated[idx] = { ...updated[idx], paidDate: e.target.value };
-                            setPaymentForm({ ...paymentForm, installments: updated });
-                          }}
-                          className="w-full"
-                        />
-                      </label>
-
-                      <label className="block">
-                        <span className="text-[10px] uppercase tracking-wider text-muted-foreground block mb-1">
-                          Payment Mode
-                        </span>
-                        <SelectField
-                          value={inst.paymentMode}
-                          onChange={(e) => {
-                            const updated = [...paymentForm.installments];
-                            updated[idx] = { ...updated[idx], paymentMode: e.target.value };
-                            setPaymentForm({ ...paymentForm, installments: updated });
-                          }}
-                          className="w-full"
-                        >
-                          <option value="Bank Transfer">Bank Transfer</option>
-                          <option value="UPI">UPI</option>
-                          <option value="Cheque">Cheque</option>
-                          <option value="Cash">Cash</option>
-                        </SelectField>
-                      </label>
-
-                      <div>
-                        <span className="text-[10px] uppercase tracking-wider text-muted-foreground block mb-1">
-                          Payment Proof
-                        </span>
-                        {inst.paymentProof ? (
-                          <div className="flex items-center gap-2 h-8 px-2 rounded-md bg-muted/40 border border-border">
-                            <img
-                              src={inst.paymentProof}
-                              alt="Proof"
-                              onClick={() => setPreviewImageModal(inst.paymentProof)}
-                              className="size-5 rounded object-cover cursor-pointer border border-border hover:opacity-80"
-                            />
-                            <span className="text-[11px] font-medium text-foreground flex-1 min-w-0 truncate">
-                              {inst.paymentProofName || 'Picture attached'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setPreviewImageModal(inst.paymentProof)}
-                              className="p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                              title="View proof"
-                            >
-                              <EyeIcon className="size-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const updated = [...paymentForm.installments];
-                                updated[idx] = {
-                                  ...updated[idx],
-                                  paymentProof: null,
-                                  paymentProofName: '',
-                                };
-                                setPaymentForm({ ...paymentForm, installments: updated });
-                              }}
-                              className="p-0.5 text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
-                              title="Remove proof"
-                            >
-                              <TrashIcon className="size-3.5" />
-                            </button>
-                          </div>
+                      <div className="w-36">
+                        {locked ? (
+                          <span className="inline-block font-mono font-bold text-xs text-foreground px-2.5 py-1 rounded-md bg-muted border border-border">
+                            {formatCurrency(inst.amount)}
+                          </span>
                         ) : (
-                          <label className="inline-flex items-center justify-center gap-1.5 w-full h-8 px-3 rounded-md border border-dashed border-border hover:border-primary/50 bg-background hover:bg-muted text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer transition-colors">
-                            <CameraIcon className="size-3.5 text-primary" />
-                            <span>Attach slip</span>
-                            <input
-                              type="file"
-                              accept="image/*,application/pdf"
-                              className="hidden"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                  const reader = new FileReader();
-                                  reader.onload = (ev) => {
-                                    const updated = [...paymentForm.installments];
-                                    updated[idx] = {
-                                      ...updated[idx],
-                                      paymentProof: ev.target.result,
-                                      paymentProofName: file.name,
-                                    };
-                                    setPaymentForm({ ...paymentForm, installments: updated });
-                                  };
-                                  reader.readAsDataURL(file);
-                                }
-                              }}
-                            />
-                          </label>
+                          <MoneyInput
+                            value={inst.amount}
+                            min={paid > 0 ? String(paid) : '1'}
+                            onChange={(e) => updatePlanRow(idx, { amount: e.target.value })}
+                            aria-label={`Installment ${idx + 1} amount`}
+                            className="w-full"
+                          />
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 ml-auto">
+                        <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                          Due
+                          <DateInput
+                            value={inst.dueDate}
+                            disabled={locked}
+                            onChange={(e) => updatePlanRow(idx, { dueDate: e.target.value })}
+                            className="w-auto min-w-[9.5rem]"
+                          />
+                        </label>
+
+                        <ClientStatusBadge status={inst.status} />
+
+                        {paymentForm.installments.length > 1 && paid <= 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveInstallment(idx)}
+                            className="size-8 inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors cursor-pointer"
+                            aria-label="Remove installment"
+                            data-no-tooltip
+                          >
+                            <TrashIcon className="size-3.5" />
+                          </button>
                         )}
                       </div>
                     </div>
-                  )}
-                </div>
-              ))}
+
+                    {paid > 0 && (
+                      <p className="pl-0 sm:pl-8 text-[11px] text-muted-foreground">
+                        {locked
+                          ? `Paid in full (${formatCurrency(paid)}), so it cannot be changed or removed.`
+                          : `${formatCurrency(paid)} already paid, so the amount cannot go below that and it cannot be removed.`}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="flex items-center justify-between gap-2 px-5 py-3 border-t border-border">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={paymentForm.installments.length >= 12}
-                onClick={() => handleInstallmentsCountChange(paymentForm.installments.length + 1)}
-                className="flex items-center gap-1.5"
-              >
-                <PlusIcon className="size-3.5" />
-                <span>Add installment</span>
-              </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-t border-border">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={paymentForm.installments.length >= 12}
+                  onClick={handleAddInstallment}
+                  className="flex items-center gap-1.5"
+                >
+                  <PlusIcon className="size-3.5" />
+                  <span>Add installment</span>
+                </Button>
+                {paymentForm.hasPayments && (
+                  <Button type="button" variant="outline" size="sm" onClick={handleSpreadBalance}>
+                    Spread the rest evenly
+                  </Button>
+                )}
+              </div>
               <span className="text-[11px] text-muted-foreground">
                 {paymentForm.installments.length} of 12
               </span>
@@ -1053,46 +985,23 @@ export function PaymentsPage({ mode }) {
 
             <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-t border-border bg-muted/20 text-xs">
               <span className="text-muted-foreground">
-                Allocation:{' '}
-                <strong className="text-foreground font-mono">{pctTotal}%</strong>
-                {pctTotal !== 100 && (
-                  <span className="text-warning font-medium"> (should total 100%)</span>
+                Planned{' '}
+                <strong className="font-mono text-foreground">{formatCurrency(plannedTotal)}</strong>
+                {' of '}
+                <strong className="font-mono text-foreground">{formatCurrency(contractValue)}</strong>
+                {difference !== 0 && (
+                  <span className="text-warning font-medium">
+                    {' '}({difference > 0 ? `${formatCurrency(difference)} not planned yet` : `${formatCurrency(-difference)} too much`})
+                  </span>
                 )}
               </span>
               <span className="text-muted-foreground">
-                Planned{' '}
-                <strong className="font-mono text-foreground">{formatCurrency(plannedTotal)}</strong>
-                {' · '}Cleared{' '}
+                Received{' '}
                 <strong className="font-mono text-success">{formatCurrency(paidTotal)}</strong>
               </span>
             </div>
           </div>
         </form>
-
-        {/* In-page proof preview */}
-        {previewImageModal && (
-          <Modal
-            isOpen={!!previewImageModal}
-            onClose={() => setPreviewImageModal(null)}
-            title="Payment Proof"
-            subtitle="Uploaded installment proof"
-            size="lg"
-            bodyClassName="p-0"
-            footer={
-              <Button variant="primary" size="sm" onClick={() => setPreviewImageModal(null)}>
-                Close Preview
-              </Button>
-            }
-          >
-            <div className="flex items-center justify-center bg-muted/40 p-4 min-h-[30vh]">
-              <img
-                src={previewImageModal}
-                alt="Payment proof"
-                className="max-h-[70vh] w-auto max-w-full rounded-lg border border-border bg-card object-contain shadow-sm"
-              />
-            </div>
-          </Modal>
-        )}
       </div>
     );
   }
@@ -1123,7 +1032,10 @@ export function PaymentsPage({ mode }) {
                   <Button variant="outline" size="sm" onClick={handleExportClientCSV} leadingIcon="download">
                     Export
                   </Button>
-                  <Button variant="primary" size="sm" onClick={() => handleOpenPaymentModal()} leadingIcon="plus">
+                  <Button variant="outline" size="sm" onClick={() => handleOpenPaymentModal()} leadingIcon="edit">
+                    Edit Schedule
+                  </Button>
+                  <Button variant="primary" size="sm" onClick={() => setDetailId('pick')} leadingIcon="plus">
                     Record Payment
                   </Button>
                 </>
@@ -1135,7 +1047,7 @@ export function PaymentsPage({ mode }) {
                     Export
                   </Button>
                   <Button variant="primary" size="sm" onClick={handleOpenAgencyPayment} leadingIcon="plus">
-                    Record Payment
+                    {payTab === 'labour' ? 'Record Labour Payout' : payTab === 'vendor' ? 'Record Vendor Bill' : 'Record Agency Bill'}
                   </Button>
                 </>
               )}
@@ -1213,6 +1125,7 @@ export function PaymentsPage({ mode }) {
                   options={[
                     { value: 'all', label: `All (${clientStatusCounts.all})` },
                     { value: 'paid', label: `Paid (${clientStatusCounts.paid})` },
+                    { value: 'partially_paid', label: `Partially paid (${clientStatusCounts.partially_paid})` },
                     { value: 'pending', label: `Pending (${clientStatusCounts.pending})` },
                     { value: 'overdue', label: `Overdue (${clientStatusCounts.overdue})` },
                   ]}
@@ -1255,17 +1168,14 @@ export function PaymentsPage({ mode }) {
                 key: 'status',
                 header: 'Status',
                 render: (item) => (
-                  <Badge
-                    variant={
-                      item.status === 'paid'
-                        ? 'success'
-                        : item.status === 'overdue'
-                        ? 'danger'
-                        : 'warning'
-                    }
-                  >
-                    {item.status ? item.status.charAt(0).toUpperCase() + item.status.slice(1) : 'Pending'}
-                  </Badge>
+                  <div>
+                    <ClientStatusBadge status={item.status} />
+                    {item.status !== 'paid' && Number(item.paidAmount) > 0 && (
+                      <div className="text-[11px] text-muted-foreground mt-0.5 whitespace-nowrap">
+                        {formatCurrency(item.paidAmount)} paid · {formatCurrency(Math.max(0, item.amount - item.paidAmount))} owed
+                      </div>
+                    )}
+                  </div>
                 ),
               },
               {
@@ -1273,33 +1183,24 @@ export function PaymentsPage({ mode }) {
                 header: 'Actions',
                 align: 'right',
                 render: (item) => (
-                  <div className="flex items-center justify-end gap-1">
-                    {(item.status === 'paid' || item.receiptNumber || item.receiptUrl || item.paymentProof) && (
+                  // the row opens the details; the buttons here must not open them as well
+                  <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                    {(Number(item.paidAmount) > 0 || item.payments?.length > 0) && (
                       <button
                         type="button"
-                        onClick={() =>
-                          setViewingReceipt({
-                            ...item,
-                            projectName: item.projectName,
-                            clientName: item.clientName,
-                            variant: 'receipt',
-                          })
-                        }
+                        onClick={() => openClientReceipt(item)}
                         className="size-8 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-                        title="View Receipt Voucher"
+                        title="View receipt"
                       >
                         <EyeIcon className="size-4" />
                       </button>
                     )}
-                    {isManagerOrAdmin && (
+                    {isManagerOrAdmin && item.status !== 'paid' && (
                       <button
                         type="button"
-                        onClick={() => {
-                          const targetSchedule = schedules.find((s) => s.projectId === item.projectId);
-                          handleOpenPaymentModal(targetSchedule);
-                        }}
+                        onClick={() => setDetailId(item.id)}
                         className="size-8 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-                        title="Edit / Record Payment"
+                        title="Record payment"
                       >
                         <ReceiptIcon className="size-4" />
                       </button>
@@ -1309,6 +1210,7 @@ export function PaymentsPage({ mode }) {
               },
             ]}
             data={paginatedClientPayments}
+            onRowClick={(item) => setDetailId(item.id)}
             keyField="id"
             emptyTitle="No payments found"
             emptyDescription="No client payment installments match the current filters."
@@ -1331,6 +1233,28 @@ export function PaymentsPage({ mode }) {
       {/* VIEW: PAY (AGENCY PAYOUTS ONLY - REDESIGNED PER REFERENCE FINTECH UI)  */}
       {/* ===================================================================== */}
       {currentView === 'pay' && (
+        <div className="rounded-xl border border-border bg-card p-3 sm:p-4">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Who are you paying?</p>
+          <Tabs
+            tabs={[
+              { id: 'agency', label: 'Agencies', count: agencyPayouts.filter((x) => (x.agencyKind || 'agency') === 'agency').length },
+              { id: 'vendor', label: 'Vendors', count: agencyPayouts.filter((x) => x.agencyKind === 'vendor').length },
+              { id: 'labour', label: 'Labour' },
+            ]}
+            activeTab={payTab}
+            onChange={(value) => {
+              setPayTab(value);
+              setAgencyPage(1);
+            }}
+          />
+        </div>
+      )}
+
+      {currentView === 'pay' && payTab === 'labour' && (
+        <LabourPayoutsPanel projects={allProjects} reloadKey={labourReload} initialProject={projectFromLink} />
+      )}
+
+      {currentView === 'pay' && payTab !== 'labour' && (
         <div className="space-y-4">
           {/* Summary metrics */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1353,7 +1277,7 @@ export function PaymentsPage({ mode }) {
             />
             <StatCard
               variant="inline"
-              label="Active Agencies"
+              label={payTab === 'vendor' ? 'Active Vendors' : 'Active Agencies'}
               value={agencyTotals.activeAgencies}
             />
           </div>
@@ -1366,7 +1290,7 @@ export function PaymentsPage({ mode }) {
               setAgencySearch(value);
               setAgencyPage(1);
             }}
-            searchPlaceholder="Search agency or invoice..."
+            searchPlaceholder={payTab === 'vendor' ? 'Search vendor or invoice...' : 'Search agency or invoice...'}
             filters={
               <>
                 <Select
@@ -1416,8 +1340,13 @@ export function PaymentsPage({ mode }) {
                       </div>
                       <div className="text-[11px] text-muted-foreground truncate max-w-[240px] mt-0.5">
                         {item.projectName}
-                        {' · '}
-                        <span className="font-mono">{item.invoiceNumber}</span>
+                        {item.stageId ? ` · ${item.workStage}` : ''}
+                        {item.invoiceNumber && (
+                          <>
+                            {' · '}
+                            <span className="font-mono">{item.invoiceNumber}</span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1427,7 +1356,14 @@ export function PaymentsPage({ mode }) {
                 key: 'billAmount',
                 header: 'Amount',
                 cellClassName: 'font-mono font-medium text-foreground whitespace-nowrap',
-                render: (item) => formatCurrency(item.billAmount),
+                render: (item) => (
+                  <>
+                    {formatCurrency(item.billAmount)}
+                    {item.paidAmount > 0 && item.pendingBalance > 0 && (
+                      <div className="text-[11px] text-muted-foreground">Due {formatCurrency(item.pendingBalance)}</div>
+                    )}
+                  </>
+                ),
               },
               {
                 key: 'paymentDate',
@@ -1469,16 +1405,18 @@ export function PaymentsPage({ mode }) {
                       type="button"
                       onClick={() =>
                         setViewingReceipt({
-                          title: item.workStage || 'Agency Subcontractor Bill',
+                          title: item.workStage || '',
                           amount: item.billAmount,
                           paidAmount: item.paidAmount,
                           paymentMode: item.paymentMode,
-                          receiptNumber: item.invoiceNumber,
+                          // the number printed on the agency's bill; never made up when there is none
+                          invoiceNumber: item.invoiceNumber || '',
                           dueDate: item.dueDate,
                           paidDate: item.paymentDate,
                           projectName: item.projectName,
                           clientName: item.agencyName,
                           trade: item.trade,
+                          payments: item.payments || [],
                           variant: 'bill',
                           paymentProof: item.proof,
                         })
@@ -1488,7 +1426,25 @@ export function PaymentsPage({ mode }) {
                     >
                       <EyeIcon className="size-4" />
                     </button>
+                    {isManagerOrAdmin && item.pendingBalance > 0 && item.approvalStatus !== 'rejected' && (
+                      <Button size="sm" onClick={() => openBillPayment(item)}>
+                        Pay
+                      </Button>
+                    )}
                     {isManagerOrAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingBill(item);
+                          setBillFormKind(item.agencyKind === 'vendor' ? 'vendor' : 'agency');
+                        }}
+                        className="size-8 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                        title={item.invoiceNumber ? 'Edit bill' : 'Edit bill / add invoice number'}
+                      >
+                        <EditIcon className="size-4" />
+                      </button>
+                    )}
+                    {isManagerOrAdmin && !item.stageId && (
                       <button
                         type="button"
                         onClick={() => handleDeleteAgencyPayout(item.id)}
@@ -1504,8 +1460,12 @@ export function PaymentsPage({ mode }) {
             ]}
             data={paginatedAgencyPayouts}
             keyField="id"
-            emptyTitle="No agency bills found"
-            emptyDescription="No agency payout records match the current filters."
+            emptyTitle={payTab === 'vendor' ? 'No vendor bills found' : 'No agency bills found'}
+            emptyDescription={
+              payTab === 'vendor'
+                ? 'Record a vendor bill, or mark an agency as a Vendor on the Agencies page.'
+                : 'No agency payout records match the current filters.'
+            }
             pagination={{
               currentPage: agencyPage,
               totalPages: agencyTotalPages,
@@ -1691,194 +1651,75 @@ export function PaymentsPage({ mode }) {
         </form>
       )}
 
-      {/* SIMPLIFIED RECORD AGENCY PAYMENT MODAL                                */}
-      {/* ===================================================================== */}
-      {isRecordAgencyOpen && (
-        <Modal
-          isOpen={isRecordAgencyOpen}
-          onClose={() => setIsRecordAgencyOpen(false)}
-          title="Record Agency Bill / Clearance"
-          subtitle="Record and clear subcontractor contractor bills."
-          size="md"
-        >
-          <form onSubmit={handleSaveAgencyPayout} className="space-y-4">
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                Subcontractor Agency <span className="text-destructive">*</span>
-              </label>
-              <SelectField
-                value={agencyForm.agencyId}
-                onChange={(e) => {
-                  const ag = mockAgencies.find((a) => a.id === e.target.value);
-                  setAgencyForm({
-                    ...agencyForm,
-                    agencyId: e.target.value,
-                    agencyName: ag?.name || agencyForm.agencyName,
-                    trade: ag?.trade || agencyForm.trade,
-                  });
-                }}
-                className="w-full"
-              >
-                {mockAgencies.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({a.trade})
-                  </option>
-                ))}
-              </SelectField>
-            </div>
+      <Modal
+        isOpen={Boolean(payingBill)}
+        onClose={() => setPayingBill(null)}
+        title={payingBill ? `Pay ${payingBill.agencyName}` : ''}
+        subtitle={payingBill ? `${payingBill.projectName} · ${formatCurrency(payingBill.pendingBalance)} still due` : ''}
+        footer={
+          <>
+            <Button type="button" variant="outline" size="sm" onClick={() => setPayingBill(null)}>Cancel</Button>
+            <Button type="button" variant="primary" size="sm" disabled={!Number(billPayment.amount)} onClick={handlePayBill}>
+              Record payment
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={handlePayBill} className="space-y-4">
+          <MoneyInput
+            label="Amount paid (₹)"
+            value={billPayment.amount}
+            onChange={(e) => setBillPayment((prev) => ({ ...prev, amount: e.target.value }))}
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="Payment date"
+              type="date"
+              value={billPayment.paymentDate}
+              onChange={(e) => setBillPayment((prev) => ({ ...prev, paymentDate: e.target.value }))}
+            />
+            <Select
+              label="Payment mode"
+              value={billPayment.paymentMode}
+              onChange={(e) => setBillPayment((prev) => ({ ...prev, paymentMode: e.target.value }))}
+              options={['Bank Transfer', 'UPI', 'Cheque', 'Cash'].map((mode) => ({ value: mode, label: mode }))}
+            />
+          </div>
+        </form>
+      </Modal>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                  Project Site <span className="text-destructive">*</span>
-                </label>
-                <SelectField
-                  value={agencyForm.projectId}
-                  onChange={(e) => setAgencyForm({ ...agencyForm, projectId: e.target.value })}
-                  className="w-full"
-                >
-                  {schedules.map((s) => (
-                    <option key={s.projectId} value={s.projectId}>
-                      {s.projectName}
-                    </option>
-                  ))}
-                </SelectField>
-              </div>
+      {/* A client installment's details, opened from its row, and recording a payment against it */}
+      <ClientPaymentDrawer
+        isOpen={currentView === 'received' && Boolean(detailId)}
+        onClose={() => setDetailId(null)}
+        installment={detailItem}
+        schedule={detailSchedule}
+        choices={detailId === 'pick' ? unpaidChoices : []}
+        canManage={isManagerOrAdmin}
+        onRecorded={async (saved) => {
+          await refreshSchedules();
+          if (saved?.id) setDetailId(String(saved.id));
+        }}
+        onViewReceipt={(item) => { setDetailId(null); openClientReceipt(item); }}
+        onEditSchedule={handleEditScheduleFor}
+      />
 
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                  Invoice Number <span className="text-destructive">*</span>
-                </label>
-                <Input
-                  type="text"
-                  required
-                  placeholder="e.g. INV-APX-2026-089"
-                  value={agencyForm.invoiceNumber}
-                  onChange={(e) => setAgencyForm({ ...agencyForm, invoiceNumber: e.target.value })}
-                  className="w-full font-mono"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <MoneyInput
-                label="Bill Amount (₹)"
-               
-                required
-                min="1"
-                placeholder="e.g. 1,20,000"
-                value={agencyForm.billAmount}
-                onChange={(e) => setAgencyForm({ ...agencyForm, billAmount: e.target.value })}
-              />
-
-              <MoneyInput
-                label="Amount Paying Now (₹)"
-               
-                min="0"
-                placeholder="e.g. 80,000"
-                value={agencyForm.paidAmount}
-                onChange={(e) => setAgencyForm({ ...agencyForm, paidAmount: e.target.value })}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                  Bill Due Date
-                </label>
-                <DateInput
-                 
-                  value={agencyForm.dueDate}
-                  onChange={(e) => setAgencyForm({ ...agencyForm, dueDate: e.target.value })}
-                  className="w-full"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                  Payment Date
-                </label>
-                <DateInput
-                 
-                  value={agencyForm.paymentDate}
-                  onChange={(e) => setAgencyForm({ ...agencyForm, paymentDate: e.target.value })}
-                  className="w-full"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                  Payment Mode
-                </label>
-                <SelectField
-                  value={agencyForm.paymentMode}
-                  onChange={(e) => setAgencyForm({ ...agencyForm, paymentMode: e.target.value })}
-                  className="w-full"
-                >
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="UPI">UPI</option>
-                  <option value="Cheque">Cheque</option>
-                  <option value="Cash">Cash</option>
-                </SelectField>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                  Work Stage / Description
-                </label>
-                <Input
-                  type="text"
-                  placeholder="e.g. Framing & Boarding Stage Bill"
-                  value={agencyForm.workStage}
-                  onChange={(e) => setAgencyForm({ ...agencyForm, workStage: e.target.value })}
-                  className="w-full"
-                />
-              </div>
-            </div>
-
-            {/* Bill / Slip File Picker */}
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                Bill Proof / Slip (Optional)
-              </label>
-              {agencyForm.proof ? (
-                <div className="flex items-center gap-2 p-2 rounded-lg border border-border bg-card">
-                  <img src={agencyForm.proof} alt="Bill Proof" className="size-8 rounded object-cover" />
-                  <span className="text-xs text-foreground font-medium flex-1 truncate">Attached bill slip</span>
-                  <button
-                    type="button"
-                    onClick={() => setAgencyForm({ ...agencyForm, proof: null })}
-                    className="p-1 text-muted-foreground hover:text-destructive"
-                  >
-                    <TrashIcon className="size-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <FileDrop
-                  accept="image/*,application/pdf"
-                  hint="Drop the invoice or payment slip here, or click to choose"
-                  onFile={([file]) => {
-                    const reader = new FileReader();
-                    reader.onload = (ev) => setAgencyForm((prev) => ({ ...prev, proof: ev.target.result }));
-                    reader.readAsDataURL(file);
-                  }}
-                />
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
-              <Button type="button" variant="outline" size="sm" onClick={() => setIsRecordAgencyOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" size="sm">
-                Save Agency Bill
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
+      {/* Recording a new bill (agency or vendor) or a labour payout */}
+      <BillFormModal
+        isOpen={Boolean(billFormKind)}
+        kind={billFormKind || 'agency'}
+        agencies={agencyList}
+        projects={allProjects}
+        bill={editingBill}
+        onClose={() => { setBillFormKind(null); setEditingBill(null); }}
+        onSaved={refreshAgencyPayouts}
+      />
+      <LabourFormModal
+        isOpen={labourFormOpen}
+        projects={allProjects}
+        onClose={() => setLabourFormOpen(false)}
+        onSaved={() => setLabourReload((n) => n + 1)}
+      />
 
       {/* ===================================================================== */}
       {/* IMAGE PREVIEW MODAL                                                   */}
@@ -1923,33 +1764,49 @@ export function PaymentsPage({ mode }) {
       {viewingReceipt && (() => {
         const receipt = viewingReceipt;
         const isBill = receipt.variant === 'bill';
-        const paymentMode = receipt.paymentMode || receipt.mode;
-        const paidOn = receipt.paidDate || receipt.date;
-        const paidAmount = receipt.paidAmount ?? receipt.amount;
-        const balanceDue =
-          receipt.amount !== undefined && receipt.paidAmount !== undefined
-            ? Math.max(0, receipt.amount - receipt.paidAmount)
-            : 0;
-        const isPaid = receipt.status === 'paid' || !!receipt.paidDate || !!receipt.paidAmount;
+        const payments = receipt.payments || [];
+        const totalAmount = Number(receipt.amount) || 0;
+        const totalPaid = Number(receipt.paidAmount) || 0;
+        const balanceDue = Math.max(0, totalAmount - totalPaid);
+        const isPaid = totalAmount > 0 && totalPaid >= totalAmount;
+        // one mode when every payment used it; otherwise each payment line shows its own
+        const modes = [...new Set(payments.map((line) => line.paymentMode).filter(Boolean))];
+        const paymentMode = modes.length > 1
+          ? 'Differs by payment (see below)'
+          : modes[0] || receipt.paymentMode || '—';
 
-        const detailRows = [
-          { label: isBill ? 'Invoice No.' : 'Receipt No.', value: receipt.receiptNumber || '-', mono: true },
-          { label: 'Due Date', value: receipt.dueDate ? formatDate(receipt.dueDate) : '-' },
-          { label: 'Paid Date', value: paidOn ? formatDate(paidOn) : '-' },
-          { label: isBill ? 'Paid To' : 'Received From', value: receipt.clientName || '-' },
-          { label: 'Project', value: receipt.projectName || '-' },
-          ...(isBill && receipt.trade ? [{ label: 'Trade', value: receipt.trade }] : []),
-          { label: 'Payment Mode', value: paymentMode || '-' },
-          { label: isBill ? 'Work Stage' : 'Against', value: receipt.title || (isBill ? 'Subcontractor bill' : 'Payment installment') },
-        ];
+        const detailRows = isBill
+          ? [
+            { label: 'Invoice No.', value: receipt.invoiceNumber || '—', mono: true },
+            { label: 'Paid To', value: receipt.clientName || '—' },
+            { label: 'Project', value: receipt.projectName || '—' },
+            { label: 'Trade', value: receipt.trade || '—' },
+            { label: 'Work Stage', value: receipt.title || '—' },
+            { label: 'Payment Mode', value: paymentMode },
+            { label: 'Bill Amount', value: formatCurrency(totalAmount), mono: true },
+            { label: 'Total Paid', value: formatCurrency(totalPaid), mono: true },
+            { label: 'Balance', value: formatCurrency(balanceDue), mono: true },
+            { label: 'Due Date', value: receipt.dueDate ? formatDate(receipt.dueDate) : '—' },
+          ]
+          : [
+            { label: 'Receipt No.', value: receipt.receiptNumber || '—', mono: true },
+            { label: 'Received From', value: receipt.clientName || '—' },
+            { label: 'Project', value: receipt.projectName || '—' },
+            { label: 'Against', value: receipt.title || '—' },
+            { label: 'Payment Mode', value: paymentMode },
+            { label: 'Installment Amount', value: formatCurrency(totalAmount), mono: true },
+            { label: 'Total Paid', value: formatCurrency(totalPaid), mono: true },
+            { label: 'Balance', value: formatCurrency(balanceDue), mono: true },
+            { label: 'Due Date', value: receipt.dueDate ? formatDate(receipt.dueDate) : '—' },
+          ];
 
         return (
-          <Modal
+          <Drawer
             isOpen={!!viewingReceipt}
             onClose={() => setViewingReceipt(null)}
             title={isBill ? 'Agency Payment Receipt' : 'Client Payment Receipt'}
             subtitle={isBill ? 'Subcontractor payment voucher' : 'Client payment voucher'}
-            size="md"
+            size="half"
             bodyClassName="p-0"
             footer={
               <>
@@ -1988,10 +1845,10 @@ export function PaymentsPage({ mode }) {
 
                 <div className="px-6 py-4 text-center">
                   <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                    Amount Paid
+                    Total Paid
                   </p>
                   <p className="text-2xl font-bold font-mono text-success leading-tight">
-                    {formatCurrency(paidAmount)}
+                    {formatCurrency(totalPaid)}
                   </p>
                   {balanceDue > 0 && (
                     <p className="mt-1 text-[10px] text-warning font-medium">
@@ -2023,6 +1880,15 @@ export function PaymentsPage({ mode }) {
                   ))}
                 </div>
 
+                <div className="mx-6 border-t border-dashed border-border" />
+
+                <div className="px-6 py-3">
+                  <p className="mb-2 text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Payments made
+                  </p>
+                  <PaymentLines payments={payments} referenceLabel={isBill ? 'Ref.' : 'Receipt'} />
+                </div>
+
                 {receipt.paymentProof && (
                   <div className="px-6 pb-4">
                     <button
@@ -2047,16 +1913,9 @@ export function PaymentsPage({ mode }) {
                     </button>
                   </div>
                 )}
-
-                <div className="px-6 py-3 border-t border-dashed border-border bg-muted/20 text-center">
-                  <p className="inline-flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                    <ShieldCheckIcon className="size-3.5 shrink-0" />
-                    Computer-generated receipt. No signature required.
-                  </p>
-                </div>
               </div>
             </div>
-          </Modal>
+          </Drawer>
         );
       })()}
 

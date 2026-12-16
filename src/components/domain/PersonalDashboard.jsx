@@ -19,7 +19,7 @@ import HolidaySpotlight from './HolidaySpotlight';
 import Card from '../ui/Card';
 import StatCard from '../ui/StatCard';
 import Button from '../ui/Button';
-import WorkerTaskModal from './WorkerTaskModal';
+import EmployeeTaskModal from './EmployeeTaskModal';
 import TaskAllocationModal from '../common/TaskAllocationModal';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import {
@@ -50,7 +50,7 @@ const greeting = () => {
   return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 };
 
-/** Where a worker's punch comes from: the phone's location (or the office pin in the standalone mock mode). */
+/** Where an employee's punch comes from: the phone's location (or the office pin in the standalone mock mode). */
 async function readLocation() {
   const fromBrowser = () =>
     new Promise((resolve, reject) => {
@@ -105,7 +105,7 @@ const Empty = ({ children }) => (
 );
 
 /**
- * The Dashboard of a site worker or a site supervisor. It is built from the person's permissions, so it follows the
+ * The Dashboard of a site employee or a site supervisor. It is built from the person's permissions, so it follows the
  * role: every card and list below is shown only when the person holds the permission for it, and the permissions are
  * re-read from the server every minute, so when an admin changes the role the dashboard changes with it. No
  * company-wide numbers, progress, birthdays, HR overview or payslips.
@@ -206,7 +206,7 @@ export function PersonalDashboard() {
   const showProjects = can('projects.viewAssigned', 'projects.viewAll', 'projects.viewOwn');
   const [busyStage, setBusyStage] = useState(null);
 
-  /** The supervisor or worker finished the stage the project is at (needs stages.updateStatus). */
+  /** The supervisor or employee finished the stage the project is at (needs stages.updateStatus). */
   const completeStage = async (project, stage) => {
     setBusyStage(stage.id);
     try {
@@ -278,7 +278,7 @@ export function PersonalDashboard() {
 
   return (
     <div className="rise space-y-4">
-      {/* Greeting and the two things a worker does first */}
+      {/* Greeting and the two things an employee does first */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold leading-tight tracking-tight text-foreground">
@@ -300,7 +300,7 @@ export function PersonalDashboard() {
             </Button>
           )}
 
-          {/* One button: Punch In until the worker has punched in, then Punch Out. Once out, the day is done. */}
+          {/* One button: Punch In until the employee has punched in, then Punch Out. Once out, the day is done. */}
           {!hasPermission('attendance.markOwn') ? null : checkedOut ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-semibold text-muted-foreground">
               <CalendarCheckIcon className="size-3.5" />
@@ -491,7 +491,7 @@ export function PersonalDashboard() {
       {createForOthers ? (
         <TaskAllocationModal isOpen={isTaskModalOpen} onClose={() => setIsTaskModalOpen(false)} onTaskAllocated={() => load()} />
       ) : (
-        <WorkerTaskModal
+        <EmployeeTaskModal
           isOpen={isTaskModalOpen}
           onClose={() => setIsTaskModalOpen(false)}
           projects={projects}

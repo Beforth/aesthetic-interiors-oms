@@ -11,6 +11,7 @@ import { Modal } from '../components/ui/Modal';
 import { Textarea } from '../components/ui/Textarea';
 import { SearchIcon, PlusIcon, EditIcon, TrashIcon, SortIcon, ArrowUpDownIcon } from '../components/ui/icons';
 import Pagination from '../components/ui/Pagination';
+import Table from '../components/ui/Table';
 import { usePagination } from '../hooks/usePagination';
 import StepperInput from '../components/ui/StepperInput';
 import SearchInput from '../components/ui/SearchInput';
@@ -99,6 +100,52 @@ export function LeaveTypesPage() {
 
   // Client-side pagination (10 / 25 / 30 rows per page, default 10)
   const pager = usePagination(sortedTypes);
+  const typeActions = (lt) => (
+    <div className="inline-flex items-center justify-end gap-1.5">
+      <button
+        type="button"
+        onClick={() => handleOpenEdit(lt)}
+        title="Edit Leave Type"
+        className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors cursor-pointer"
+      >
+        <EditIcon className="size-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => handleOpenDelete(lt)}
+        title="Delete Leave Type"
+        className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors cursor-pointer"
+      >
+        <TrashIcon className="size-3.5" />
+      </button>
+    </div>
+  );
+  const typeStatus = (lt) => (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
+        (lt.status || 'Active') === 'Active'
+          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'
+          : 'bg-muted text-muted-foreground border-border'
+      }`}
+    >
+      <span
+        className={`w-1.5 h-1.5 rounded-full ${
+          (lt.status || 'Active') === 'Active' ? 'bg-emerald-500' : 'bg-muted-foreground'
+        }`}
+      />
+      <span>{lt.status || 'Active'}</span>
+    </span>
+  );
+  // phone list: the leave type is the line, its status beside it, the rest opens on a tap
+  const phoneColumns = [
+    { key: 'name', header: 'Leave type' },
+    { key: 'status', header: 'Status', render: typeStatus },
+    { key: 'daysPerYear', header: 'Days / year' },
+    { key: 'carryForward', header: 'Carry forward', render: (lt) => lt.carryForward || 'No' },
+    { key: 'description', header: 'Description', render: (lt) => (lt.description && lt.description !== '-' ? lt.description : '—') },
+    { key: 'actions', header: 'Actions', render: typeActions },
+  ];
+
 
   const handleToggleSort = (field) => {
     if (sortField === field) {
@@ -252,7 +299,18 @@ export function LeaveTypesPage() {
 
       {/* Leave Types Table */}
       <div className="rounded-xl border border-border bg-card shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* phones: the shared compact list (tap a leave type for its details) */}
+        <Table
+          className="md:hidden"
+          variant="clean"
+          columns={phoneColumns}
+          data={pager.paginatedItems}
+          loading={loading}
+          pagination={false}
+          emptyTitle="No leave types match your search criteria."
+          emptyDescription=""
+        />
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="border-b border-border bg-muted/40 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
@@ -327,42 +385,12 @@ export function LeaveTypesPage() {
 
                     {/* Status */}
                     <td className="px-4 py-3.5">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                          (lt.status || 'Active') === 'Active'
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'
-                            : 'bg-muted text-muted-foreground border-border'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            (lt.status || 'Active') === 'Active' ? 'bg-emerald-500' : 'bg-muted-foreground'
-                          }`}
-                        />
-                        <span>{lt.status || 'Active'}</span>
-                      </span>
+                      {typeStatus(lt)}
                     </td>
 
                     {/* Actions */}
                     <td className="px-4 py-3.5 text-right">
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(lt)}
-                          title="Edit Leave Type"
-                          className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors cursor-pointer"
-                        >
-                          <EditIcon className="size-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDelete(lt)}
-                          title="Delete Leave Type"
-                          className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors cursor-pointer"
-                        >
-                          <TrashIcon className="size-3.5" />
-                        </button>
-                      </div>
+                      {typeActions(lt)}
                     </td>
                   </tr>
                 ))

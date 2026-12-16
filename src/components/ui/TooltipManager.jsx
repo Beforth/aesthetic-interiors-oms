@@ -68,7 +68,7 @@ export function TooltipManager() {
       }
 
       // Clamp X position so tooltip never clips off-screen edges
-      const estimatedHalfWidth = Math.min(120, text.length * 4.5);
+      const estimatedHalfWidth = Math.min(130, text.length * 4); // the box is at most 260px wide and wraps
       if (x - estimatedHalfWidth < 12) {
         x = estimatedHalfWidth + 12;
       } else if (x + estimatedHalfWidth > window.innerWidth - 12) {
@@ -173,8 +173,9 @@ export function TooltipManager() {
             ? 'translate(-50%, -100%)'
             : 'translate(-50%, 0)',
       }}
-      // BefUI's dark tooltip (https://befui.vercel.app/#/components/tooltip)
-      className="pointer-events-none z-[10001] select-none whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background shadow-md"
+      // BefUI's light tooltip (https://befui.vercel.app/#/components/tooltip): white card, grey border, matches the theme;
+      // long text wraps into a small block instead of one long line
+      className="pointer-events-none z-[10001] select-none w-max max-w-[260px] whitespace-normal break-words rounded-md border border-border bg-popover px-2.5 py-1.5 text-[11px] font-medium leading-snug text-popover-foreground shadow-lg"
     >
       {tooltipState.text}
     </div>

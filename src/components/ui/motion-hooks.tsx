@@ -91,7 +91,7 @@ export function useDragLift<S>({ locate, drop }: { locate: (x: number, y: number
       setDrag((d) => d && { ...d, slot });
     };
     const noScroll = (ev: TouchEvent) => { if (ghost) ev.preventDefault(); };
-    const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') end(false); };
+    const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); end(false); } };
     const up = () => end(true);
     const cancel = () => end(false);
     function end(keep: boolean) {

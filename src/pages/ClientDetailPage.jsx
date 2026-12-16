@@ -68,6 +68,7 @@ export function ClientDetailPage() {
     name: '',
     phone: '',
     email: '',
+    birthday: '',
     address: '',
     notes: '',
     type: 'new',
@@ -119,6 +120,7 @@ export function ClientDetailPage() {
         name: clientData.name,
         phone: clientData.phone || '',
         email: clientData.email || '',
+        birthday: clientData.birthday || '',
         address: clientData.address || '',
         notes: clientData.notes || '',
         type: clientType,
@@ -436,6 +438,7 @@ export function ClientDetailPage() {
   const detailItems = [
     { label: 'Phone Number', value: client.phone || 'None on record' },
     { label: 'Email Address', value: client.email || 'None on record' },
+    { label: 'Birth Date', value: client.birthday ? formatDate(client.birthday) : 'None on record' },
     { label: 'Registered On', value: formatDate(client.createdAt) },
     {
       label: 'Associated Projects',
@@ -476,6 +479,7 @@ export function ClientDetailPage() {
           variant="outline"
           size="sm"
           leadingIcon="arrow-left"
+          data-page-back
           onClick={() => navigate('/clients')}
           className="text-xs font-semibold hover:bg-muted"
         >
@@ -658,6 +662,16 @@ export function ClientDetailPage() {
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
             />
           </div>
+
+          <Input
+            label="Birth Date"
+            leadingIcon="cake"
+            type="date"
+            max={new Date().toLocaleDateString('en-CA')}
+            value={formData.birthday}
+            onChange={(e) => setFormData({ ...formData, birthday: e.target.value })}
+            placeholder=" "
+          />
 
           <Select
             label="Client Status / Type"

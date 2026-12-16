@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useEscapeToClose } from '../hooks/useEscape';
 import { createPortal } from 'react-dom';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
@@ -8,11 +9,13 @@ import { leaveService } from '../services/leaveService';
 import { formatDate } from '../utils/formatters';
 import { cn } from '../lib/utils';
 import Pagination from '../components/ui/Pagination';
+import Table from '../components/ui/Table';
 import { usePagination } from '../hooks/usePagination';
 
 // BefUI Components
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { Badge } from '../components/ui/badge';
 
@@ -30,9 +33,42 @@ import {
 } from '../components/ui/icons';
 import DateInput from '../components/ui/DateInput';
 import SelectField from '../components/ui/SelectField';
-import StepperInput from '../components/ui/StepperInput';
 import SearchInput from '../components/ui/SearchInput';
+import MobileFilters from '../components/ui/MobileFilters';
 import Textarea from '../components/ui/Textarea';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+
+/** "12 Dec 2026" or "12 Dec 2026 – 14 Dec 2026". */
+function leaveDatesText(item) {
+  if (item.endDate && item.endDate !== item.startDate) return `${formatDate(item.startDate)} – ${formatDate(item.endDate)}`;
+  return formatDate(item.startDate);
+}
+
+/** "2 Paid • 1 LWP", "2 Paid", "1 LWP" or "". */
+function leaveBreakdown(item) {
+  const paid = item.paidDays || 0;
+  const lwp = item.lwpDays || 0;
+  if (paid > 0 && lwp > 0) return `${paid} Paid • ${lwp} LWP`;
+  if (paid > 0) return `${paid} Paid`;
+  if (lwp > 0) return `${lwp} LWP`;
+  return '';
+}
+
+const LEAVE_STATUS = {
+  pending: ['warning', 'Pending'],
+  approved: ['success', 'Approved'],
+  rejected: ['danger', 'Rejected'],
+  withdrawn: ['neutral', 'Withdrawn'],
+};
+
+function LeaveStatusBadge({ status }) {
+  const [variant, label] = LEAVE_STATUS[String(status || '').toLowerCase()] || ['neutral', status || '—'];
+  return (
+    <Badge variant={variant} dot>
+      {label}
+    </Badge>
+  );
+}
 
 export function LeaveRequestsPage() {
   const toast = useToast();
@@ -49,6 +85,7 @@ export function LeaveRequestsPage() {
 
   // Active action menu row ID
   const [openActionId, setOpenActionId] = useState(null);
+  useEscapeToClose(Boolean(openActionId), () => setOpenActionId(null));
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [actionMenuAnchor, setActionMenuAnchor] = useState(null);
   const actionMenuRef = useRef(null);
@@ -64,11 +101,22 @@ export function LeaveRequestsPage() {
     leaveType: 'Privileged Leave',
     startDate: new Date().toISOString().split('T')[0],
     endDate: new Date().toISOString().split('T')[0],
-    durationDays: 1,
-    paidDays: 1,
-    lwpDays: 0,
     reason: '',
   });
+  const [preview, setPreview] = useState(null); // days counted, and how many are paid
+
+  useEffect(() => {
+    if (!isApplyModalOpen || !applyForm.startDate) return undefined;
+    let current = true;
+    setPreview(null);
+    leaveService
+      .preview(applyForm.startDate, applyForm.endDate)
+      .then((data) => current && setPreview(data))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [isApplyModalOpen, applyForm.startDate, applyForm.endDate]);
 
   // Load and subscribe to updates
   useEffect(() => {
@@ -210,21 +258,17 @@ export function LeaveRequestsPage() {
     }
 
     const diffDays = Math.max(1, Math.round((end - start) / 86400000) + 1);
-    const paid = Number(applyForm.paidDays) || 0;
-    const lwp = Number(applyForm.lwpDays) || 0;
-
     try {
       await leaveService.applyLeave({
         ...applyForm,
         durationDays: diffDays,
-        paidDays: paid,
-        lwpDays: lwp,
       });
     } catch (err) {
       toast.error(err.message || 'Could not submit the leave application');
       return;
     }
 
+    clearDraft('leave-apply');
     toast.success(`Leave application submitted successfully for ${applyForm.employeeName}`);
     setIsApplyModalOpen(false);
     setApplyForm({
@@ -233,19 +277,8 @@ export function LeaveRequestsPage() {
       leaveType: 'Privileged Leave',
       startDate: new Date().toISOString().split('T')[0],
       endDate: new Date().toISOString().split('T')[0],
-      durationDays: 1,
-      paidDays: 1,
-      lwpDays: 0,
       reason: '',
     });
-  };
-
-  const calculateDays = (startStr, endStr) => {
-    if (!startStr) return 1;
-    const start = new Date(startStr);
-    const end = new Date(endStr || startStr);
-    if (end < start) return 1;
-    return Math.max(1, Math.round((end - start) / 86400000) + 1);
   };
 
   return (
@@ -274,7 +307,7 @@ export function LeaveRequestsPage() {
       {/* 2. Top Filter Bar (Directly matching UI screenshot) */}
       <div className="flex flex-wrap items-center gap-2.5">
         {/* Search */}
-        <div className="flex-1 min-w-[220px]">
+        <div className="min-w-0 flex-1 lg:min-w-[220px]">
           <SearchInput
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -282,12 +315,15 @@ export function LeaveRequestsPage() {
           />
         </div>
 
+        <MobileFilters
+          active={[statusFilter !== 'ALL', typeFilter !== 'ALL', fromDate, toDate].filter(Boolean).length}
+        >
         {/* All Status Dropdown */}
         <div className="relative">
           <SelectField
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-auto min-w-[7rem]"
+            className="w-full lg:w-auto min-w-[7rem]"
           >
             <option value="ALL">All Status</option>
             <option value="pending">Pending</option>
@@ -302,7 +338,7 @@ export function LeaveRequestsPage() {
           <SelectField
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="w-auto min-w-[7rem]"
+            className="w-full lg:w-auto min-w-[7rem]"
           >
             <option value="ALL">All Types</option>
             <option value="Privileged Leave">Privileged Leave</option>
@@ -313,25 +349,19 @@ export function LeaveRequestsPage() {
         </div>
 
         {/* From Date */}
-        <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-xs text-muted-foreground shadow-2xs">
-          <span className="uppercase text-[10px] font-bold tracking-wider">FROM</span>
-          <DateInput bare
-           
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            className="w-auto min-w-[9.5rem]"
-          />
+        <div className="flex h-[2.875rem] min-w-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs text-muted-foreground shadow-2xs lg:h-9">
+          <span className="w-9 shrink-0 text-[10px] font-bold uppercase tracking-wider lg:w-auto">From</span>
+          <div className="min-w-0 flex-1 lg:min-w-[9.5rem]">
+            <DateInput bare value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+          </div>
         </div>
 
         {/* To Date */}
-        <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-xs text-muted-foreground shadow-2xs">
-          <span className="uppercase text-[10px] font-bold tracking-wider">TO</span>
-          <DateInput bare
-           
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            className="w-auto min-w-[9.5rem]"
-          />
+        <div className="flex h-[2.875rem] min-w-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs text-muted-foreground shadow-2xs lg:h-9">
+          <span className="w-9 shrink-0 text-[10px] font-bold uppercase tracking-wider lg:w-auto">To</span>
+          <div className="min-w-0 flex-1 lg:min-w-[9.5rem]">
+            <DateInput bare value={toDate} onChange={(e) => setToDate(e.target.value)} />
+          </div>
         </div>
 
         {(search || statusFilter !== 'ALL' || typeFilter !== 'ALL' || fromDate || toDate) && (
@@ -349,10 +379,63 @@ export function LeaveRequestsPage() {
             Reset
           </Button>
         )}
+        </MobileFilters>
       </div>
 
+
       {/* 3. Leave Requests Table (Reason column removed as requested) */}
-      <div className="rounded-xl border border-border bg-card shadow-2xs overflow-hidden">
+      {/* phones: the shared Table's compact list (tap a request to see it); wider screens keep the sortable table */}
+      <div className="md:hidden">
+        <Table
+          variant="clean"
+          keyField="id"
+          data={pager.paginatedItems}
+          pagination={pager.pagination}
+          emptyTitle="No leave requests"
+          emptyDescription="No leave requests found matching your filter criteria."
+          columns={[
+            { key: 'employeeName', header: 'Employee', render: (item) => <span className="font-semibold">{item.employeeName}</span> },
+            { key: 'leaveType', header: 'Leave type' },
+            { key: 'dates', header: 'Dates', render: (item) => leaveDatesText(item) },
+            {
+              key: 'durationDays',
+              header: 'Duration',
+              render: (item) => {
+                const breakdown = leaveBreakdown(item);
+                return `${item.durationDays} d${breakdown ? ` (${breakdown})` : ''}`;
+              },
+            },
+            { key: 'status', header: 'Status', render: (item) => <LeaveStatusBadge status={item.status} /> },
+            { key: 'appliedOn', header: 'Applied on', render: (item) => formatDate(item.appliedOn) },
+            {
+              key: 'actions',
+              header: 'Actions',
+              render: (item) => (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => setSelectedLeaveDetails(item)}>
+                    View
+                  </Button>
+                  {item.status?.toLowerCase() === 'pending' && (
+                    <>
+                      <Button variant="outline" size="sm" onClick={() => handleApprove(item.id, item.employeeName)}>
+                        Approve
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => handleReject(item.id, item.employeeName)}>
+                        Reject
+                      </Button>
+                    </>
+                  )}
+                  <Button variant="ghost" size="sm" onClick={() => handleDelete(item.id, item.employeeName)}>
+                    Delete
+                  </Button>
+                </>
+              ),
+            },
+          ]}
+        />
+      </div>
+
+      <div className="hidden rounded-xl border border-border bg-card shadow-2xs overflow-hidden md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -600,6 +683,11 @@ export function LeaveRequestsPage() {
           title="Apply for Leave"
         >
           <form onSubmit={handleApplySubmit} className="space-y-4">
+            <FormDraft
+              formKey="leave-apply"
+              data={applyForm}
+              onRestore={(saved) => setApplyForm((prev) => ({ ...prev, ...saved }))}
+            />
             {/* Employee Selection */}
             <div className="space-y-1.5">
               <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
@@ -624,7 +712,7 @@ export function LeaveRequestsPage() {
                 <option value="Vikas Jadhav">Vikas Jadhav (Site Supervision)</option>
                 <option value="Rohit Kumar">Rohit Kumar (Owner)</option>
                 <option value="Neha Kulkarni">Neha Kulkarni (Operations)</option>
-                <option value="Suresh Gaikwad">Suresh Gaikwad (Site Worker)</option>
+                <option value="Suresh Gaikwad">Suresh Gaikwad (Employee)</option>
               </SelectField>
             </div>
 
@@ -635,16 +723,7 @@ export function LeaveRequestsPage() {
               </label>
               <SelectField
                 value={applyForm.leaveType}
-                onChange={(e) => {
-                  const leaveType = e.target.value;
-                  const isLwp = leaveType === 'Leave Without Pay';
-                  setApplyForm({
-                    ...applyForm,
-                    leaveType,
-                    paidDays: isLwp ? 0 : applyForm.durationDays,
-                    lwpDays: isLwp ? Math.max(1, applyForm.durationDays) : 0,
-                  });
-                }}
+                onChange={(e) => setApplyForm({ ...applyForm, leaveType: e.target.value })}
                 className="w-full"
               >
                 <option value="Privileged Leave">Privileged Leave</option>
@@ -664,21 +743,7 @@ export function LeaveRequestsPage() {
                  
                   required
                   value={applyForm.startDate}
-                  onChange={(e) => {
-                    const s = e.target.value;
-                    const d = calculateDays(s, applyForm.endDate);
-                    const lwp =
-                      applyForm.leaveType === 'Leave Without Pay'
-                        ? Math.max(applyForm.lwpDays || 1, d)
-                        : 0;
-                    setApplyForm({
-                      ...applyForm,
-                      startDate: s,
-                      durationDays: d,
-                      paidDays: Math.max(0, d - lwp),
-                      lwpDays: lwp,
-                    });
-                  }}
+                  onChange={(e) => setApplyForm({ ...applyForm, startDate: e.target.value })}
                   className="w-full"
                 />
               </div>
@@ -691,72 +756,30 @@ export function LeaveRequestsPage() {
                  
                   required
                   value={applyForm.endDate}
-                  onChange={(e) => {
-                    const ed = e.target.value;
-                    const d = calculateDays(applyForm.startDate, ed);
-                    const lwp =
-                      applyForm.leaveType === 'Leave Without Pay'
-                        ? Math.max(applyForm.lwpDays || 1, d)
-                        : 0;
-                    setApplyForm({
-                      ...applyForm,
-                      endDate: ed,
-                      durationDays: d,
-                      paidDays: Math.max(0, d - lwp),
-                      lwpDays: lwp,
-                    });
-                  }}
+                  onChange={(e) => setApplyForm({ ...applyForm, endDate: e.target.value })}
                   className="w-full"
                 />
               </div>
             </div>
 
             {/* Duration & Breakdown */}
-            <div className="p-3 rounded-lg bg-muted/40 border border-border grid grid-cols-3 gap-2 text-xs">
-              <div>
-                <span className="text-muted-foreground block text-[10px] uppercase font-bold">Total Days</span>
-                <span className="font-bold text-foreground text-sm font-mono">
-                  {applyForm.durationDays || 1} d
-                </span>
+            {preview && (
+              <div className="rounded-lg bg-muted/40 border border-border p-3 text-xs">
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    ['Total Days', preview.days],
+                    ['Paid', applyForm.leaveType === 'Leave Without Pay' ? 0 : preview.paidDays],
+                    ['Without Pay', applyForm.leaveType === 'Leave Without Pay' ? preview.days : preview.lwpDays],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <span className="text-muted-foreground block text-[10px] uppercase font-bold">{label}</span>
+                      <span className="font-bold text-foreground text-sm font-mono">{value} d</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-muted-foreground">Only one leave a month is paid.</p>
               </div>
-              <div>
-                <label className="text-muted-foreground block text-[10px] uppercase font-bold">Paid Days</label>
-                <StepperInput
-                 
-                  min="0"
-                  max={applyForm.durationDays}
-                  value={applyForm.paidDays}
-                  onChange={(e) => {
-                    const p = Number(e.target.value) || 0;
-                    setApplyForm({
-                      ...applyForm,
-                      paidDays: p,
-                      lwpDays: Math.max(0, applyForm.durationDays - p),
-                    });
-                  }}
-                 
-                />
-              </div>
-              <div>
-                <label className="text-muted-foreground block text-[10px] uppercase font-bold">LWP Days</label>
-                <StepperInput
-                 
-                  min="0"
-                  max="365"
-                  value={applyForm.lwpDays}
-                  onChange={(e) => {
-                    const l = Number(e.target.value) || 0;
-                    setApplyForm({
-                      ...applyForm,
-                      lwpDays: l,
-                      paidDays: Math.max(0, applyForm.durationDays - l),
-                    });
-                  }}
-                 
-                />
-                <span className="text-[10px] text-muted-foreground">LWP can be more than 1 day.</span>
-              </div>
-            </div>
+            )}
 
             {/* Reason */}
             <div className="space-y-1.5">
@@ -786,7 +809,7 @@ export function LeaveRequestsPage() {
 
       {/* 5. Leave Request Details Modal (Matches user's screenshot exactly) */}
       {selectedLeaveDetails && (
-        <Modal
+        <Drawer size="half"
           isOpen={!!selectedLeaveDetails}
           onClose={() => setSelectedLeaveDetails(null)}
           title="Leave Request Details"
@@ -894,7 +917,7 @@ export function LeaveRequestsPage() {
               </button>
             </div>
           </div>
-        </Modal>
+        </Drawer>
       )}
 
       <ConfirmDialog

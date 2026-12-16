@@ -17,6 +17,10 @@ import EmptyState from '../components/ui/EmptyState';
 import PermissionGate from '../components/ui/PermissionGate';
 import DataToolbar from '../components/ui/DataToolbar';
 import ProgressBar from '../components/ui/ProgressBar';
+import { sortClientProjects } from '../components/domain/ClientProjectSwitcher';
+import SearchInput from '../components/ui/SearchInput';
+import MobileFilters from '../components/ui/MobileFilters';
+
 import { CalendarIcon } from '../components/ui/icons';
 
 const STATUS_VALUES = {
@@ -155,7 +159,7 @@ function FilterPill({ label, count, active, onClick }) {
       type="button"
       onClick={onClick}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+        'inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
         active
           ? 'border-primary bg-primary text-primary-foreground'
           : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
@@ -192,7 +196,7 @@ function ProjectCard({ project, clientName, onOpen }) {
       className="block h-full cursor-pointer text-left rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Card
-        bodyClassName="p-5"
+        bodyClassName="p-4 sm:p-5"
         className="h-full rounded-xl border-border bg-card transition-colors hover:border-primary/50 hover:bg-muted/30"
       >
         <div className="flex items-center justify-between gap-2">
@@ -200,10 +204,10 @@ function ProjectCard({ project, clientName, onOpen }) {
           <span className="font-mono text-[10px] text-muted-foreground">{project.id}</span>
         </div>
 
-        <h3 className="mt-4 truncate text-base font-semibold tracking-tight text-foreground">{project.name}</h3>
+        <h3 className="mt-3 truncate text-base font-semibold tracking-tight text-foreground">{project.name}</h3>
         <p className="mt-1 truncate text-xs text-muted-foreground">{clientName}</p>
 
-        <div className="mt-5">
+        <div className="mt-4">
           <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
             <span className="text-muted-foreground">Progress</span>
             <span className="font-mono font-semibold text-foreground">{progress.percent}%</span>
@@ -252,9 +256,10 @@ export function ProjectsPage() {
       ]);
       setProjects(projectRows || []);
       setClients(clientRows || []);
-      // A client with a single project goes straight to its progress and updates.
-      if (isClientOnly && projectRows?.length === 1) {
-        navigate(`/projects/${projectRows[0].id}`, { replace: true });
+      // A client goes straight to their project's progress and updates; with several projects, to the one being
+      // worked on, where cards at the top switch between all of them.
+      if (isClientOnly && projectRows?.length > 0) {
+        navigate(`/projects/${sortClientProjects(projectRows)[0].id}`, { replace: true });
       }
     } catch (error) {
       console.error('Failed to load projects:', error);
@@ -318,8 +323,19 @@ export function ProjectsPage() {
     hold: stats.hold,
   };
 
+  const statusChips = STATUS_CHIPS.map((chip) => (
+    <FilterPill
+      key={chip.id}
+      label={chip.label}
+      count={chipCounts[chip.id]}
+      active={statusFilter === chip.id}
+      onClick={() => setStatusFilter(chip.id)}
+    />
+  ));
+
   return (
     <div className="space-y-5 pb-10">
+
       <PageHeader
         title="Projects"
         subtitle="Every site at a glance. Open a project for full details."
@@ -330,41 +346,44 @@ export function ProjectsPage() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span className="font-semibold text-foreground">{stats.total} projects</span>
-        <span className="text-border">•</span>
-        <span>{stats.active} in progress</span>
-        <span className="text-border">•</span>
-        <span>{stats.completed} completed</span>
-        <span className="text-border">•</span>
-        <span className={stats.overdue > 0 ? 'font-semibold text-destructive' : ''}>{stats.overdue} need attention</span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {STATUS_CHIPS.map((chip) => (
-          <FilterPill
-            key={chip.id}
-            label={chip.label}
-            count={chipCounts[chip.id]}
-            active={statusFilter === chip.id}
-            onClick={() => setStatusFilter(chip.id)}
-          />
+      {/* the counts as four even tiles in one row, on a phone too */}
+      <div className="grid grid-cols-4 gap-2 sm:max-w-xl">
+        {[
+          ['Projects', stats.total, 'text-foreground'],
+          ['In progress', stats.active, 'text-primary'],
+          ['Completed', stats.completed, 'text-success'],
+          ['Attention', stats.overdue, stats.overdue > 0 ? 'text-destructive' : 'text-foreground'],
+        ].map(([label, value, tone]) => (
+          <div key={label} className="flex flex-col items-center rounded-xl border border-border bg-card px-1 py-2 text-center">
+            <span className={cn('font-mono text-base font-semibold leading-tight', tone)}>{value}</span>
+            <span className="text-[10px] font-medium leading-tight text-muted-foreground">{label}</span>
+          </div>
         ))}
       </div>
 
-      <DataToolbar
-        variant="clean"
-        searchValue={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search projects..."
-        totalCount={filteredProjects.length}
-        filters={
-          <div className="w-48">
-            <Select value={sortBy} onChange={(event) => setSortBy(event.target.value)} options={SORT_OPTIONS} />
+      {/* status chips: their own row on a laptop; on a phone they sit in the Filters panel below */}
+      <div className="-mx-1 hidden items-center gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] lg:flex">
+        {statusChips}
+      </div>
+
+      {/* search with the filters beside it; on a phone the filters fold behind one button */}
+      <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+        <div className="min-w-0 flex-1 lg:max-w-sm">
+          <SearchInput value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search projects..." />
+        </div>
+        <MobileFilters active={(statusFilter !== 'ALL' ? 1 : 0) + (sortBy !== 'newest' ? 1 : 0)}>
+          <div className="col-span-2 flex flex-wrap gap-2 lg:hidden">{statusChips}</div>
+          <div className="w-32 shrink-0 sm:w-48">
+            <Select aria-label="Sort" value={sortBy} onChange={(event) => setSortBy(event.target.value)} options={SORT_OPTIONS} />
           </div>
-        }
-        actions={hasActiveFilters ? <Button variant="outline" size="sm" onClick={clearFilters}>Clear</Button> : undefined}
-      />
+          {hasActiveFilters && (
+            <Button variant="ghost" size="sm" onClick={clearFilters}>
+              Clear
+            </Button>
+          )}
+        </MobileFilters>
+        <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">{filteredProjects.length} shown</span>
+      </div>
 
       {loading ? (
         <Card bodyClassName="p-12 text-center text-xs font-semibold text-muted-foreground animate-pulse">Loading projects...</Card>
@@ -383,7 +402,7 @@ export function ProjectsPage() {
           action={<Button size="sm" variant="outline" onClick={clearFilters}>Clear filters</Button>}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3 2xl:grid-cols-4">
           {filteredProjects.map((project) => (
             <ProjectCard
               key={project.id}

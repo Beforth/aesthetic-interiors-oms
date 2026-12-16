@@ -7,12 +7,13 @@ import Modal from '../ui/Modal';
 import Input from '../ui/Input';
 import Switch from '../ui/Switch';
 import ConfirmDialog from '../ui/ConfirmDialog';
+import WeekdayPicker, { weeklyOffText } from '../ui/WeekdayPicker';
 import { Badge } from '../ui/badge';
 import { TimePicker, formatTo12HourTime, normalizeTo24HourTime } from '../ui/TimePicker';
 import { shiftService } from '../../services/shiftService';
 import { useToast } from '../../context/ToastContext';
 
-const EMPTY_FORM = { name: '', startTime: '09:00', endTime: '18:00', isActive: true };
+const EMPTY_FORM = { name: '', startTime: '09:00', endTime: '18:00', isActive: true, weeklyOffDays: [6] };
 
 function durationText(minutes) {
   const h = Math.floor(minutes / 60);
@@ -30,6 +31,26 @@ export function ShiftsSettings({ canEdit }) {
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [companyOff, setCompanyOff] = useState([6]);
+
+  useEffect(() => {
+    shiftService
+      .getWeeklyOff()
+      .then((days) => Array.isArray(days) && setCompanyOff(days))
+      .catch(() => {});
+  }, []);
+
+  const saveCompanyOff = async (days) => {
+    const before = companyOff;
+    setCompanyOff(days);
+    try {
+      await shiftService.saveWeeklyOff(days);
+      toast.success(`Weekly off saved: ${weeklyOffText(days)}`);
+    } catch (err) {
+      setCompanyOff(before);
+      toast.error(err?.message || 'Could not save the weekly off');
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -53,7 +74,13 @@ export function ShiftsSettings({ canEdit }) {
   };
 
   const openEdit = (shift) => {
-    setForm({ name: shift.name, startTime: shift.startTime, endTime: shift.endTime, isActive: shift.isActive });
+    setForm({
+      name: shift.name,
+      startTime: shift.startTime,
+      endTime: shift.endTime,
+      isActive: shift.isActive,
+      weeklyOffDays: shift.weeklyOffDays || [6],
+    });
     setErrors({});
     setEditing(shift);
   };
@@ -131,6 +158,11 @@ export function ShiftsSettings({ canEdit }) {
       render: (s) => <span className="text-sm text-muted-foreground">{durationText(s.durationMinutes)}</span>,
     },
     {
+      key: 'weeklyOffDays',
+      header: 'Weekly off',
+      render: (s) => <span className="text-sm text-muted-foreground">{weeklyOffText(s.weeklyOffDays || [6])}</span>,
+    },
+    {
       key: 'employeeCount',
       header: 'People',
       render: (s) => <span className="text-sm text-muted-foreground">{s.employeeCount ?? 0}</span>,
@@ -160,7 +192,7 @@ export function ShiftsSettings({ canEdit }) {
     <div className="space-y-4">
       <Card
         title="Shifts"
-        subtitle="Name each working shift and set when it starts and ends"
+        subtitle="Name each working shift, set its timing and its weekly off"
         headerAction={
           canEdit ? (
             <Button variant="primary" size="sm" leadingIcon="plus" onClick={openNew}>
@@ -177,6 +209,10 @@ export function ShiftsSettings({ canEdit }) {
           emptyTitle="No shifts yet"
           emptyDescription={canEdit ? "Click 'Add shift' to create one, for example Morning 9:00 AM to 6:00 PM." : 'No shifts have been set up.'}
         />
+      </Card>
+
+      <Card title="Weekly off for people without a shift" subtitle="Anyone on a shift follows the shift's weekly off">
+        <WeekdayPicker value={companyOff} onChange={saveCompanyOff} disabled={!canEdit} />
       </Card>
 
       <Modal
@@ -222,6 +258,11 @@ export function ShiftsSettings({ canEdit }) {
             />
           </div>
           <p className="text-xs text-muted-foreground">An end time earlier than the start time means the shift ends the next day (a night shift).</p>
+          <WeekdayPicker
+            label="Weekly off"
+            value={form.weeklyOffDays}
+            onChange={(days) => setForm({ ...form, weeklyOffDays: days })}
+          />
           <Switch
             label="Active"
             description="Inactive shifts are kept but not offered for new use."

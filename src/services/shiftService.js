@@ -20,7 +20,8 @@ export function shiftMinutes(startTime, endTime) {
   return diff > 0 ? diff : diff + 24 * 60;
 }
 
-const FIELDS = ['name', 'startTime', 'endTime', 'isActive'];
+const FIELDS = ['name', 'startTime', 'endTime', 'isActive', 'weeklyOffDays'];
+const WEEKLY_OFF_KEY = 'osm_weekly_off_v1';
 
 function withDerived(shift) {
   return {
@@ -52,6 +53,15 @@ function checkShift(shifts, values, ignoreId) {
 }
 
 const mockShiftService = {
+  async getWeeklyOff() {
+    return JSON.parse(localStorage.getItem(WEEKLY_OFF_KEY) || '[6]');
+  },
+
+  async saveWeeklyOff(days) {
+    localStorage.setItem(WEEKLY_OFF_KEY, JSON.stringify(days));
+    return days;
+  },
+
   async listShifts() {
     return sorted(readShifts()).map(withDerived);
   },
@@ -81,6 +91,13 @@ const mockShiftService = {
 };
 
 const liveShiftService = {
+  /** The weekly off of people who are not on a shift (Monday is 0). */
+  async getWeeklyOff() {
+    return (await apiClient.get('/attendance/settings/')).weeklyOffDays;
+  },
+  async saveWeeklyOff(days) {
+    return (await apiClient.patch('/attendance/settings/', { weeklyOffDays: days })).weeklyOffDays;
+  },
   listShifts() {
     return apiClient.get(BASE);
   },

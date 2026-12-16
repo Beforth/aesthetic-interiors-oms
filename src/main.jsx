@@ -1,3 +1,4 @@
+import './services/pwaInstall'; // first: it must be listening before the browser offers the install
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';

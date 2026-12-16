@@ -16,6 +16,7 @@ import { cn } from '../../lib/utils';
 import Icon from '../ui/Icon';
 import { LogOutIcon, DownloadIcon } from '../ui/icons';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { pwaInstall } from '../../services/pwaInstall';
 
 /**
  * Modern responsive application sidebar for Aesthetic Interiors OSM.
@@ -28,7 +29,7 @@ import { usePWAInstall } from '../../hooks/usePWAInstall';
  */
 export function Sidebar({ onNavigate, className = '' }) {
   const { hasPermission, logout } = useAuth();
-  const { isInstallable, installApp } = usePWAInstall();
+  const { installed } = usePWAInstall();
   const { collapsed, isMobile } = useSidebar();
   const isCollapsed = !isMobile && collapsed;
   const navigate = useNavigate();
@@ -55,7 +56,7 @@ export function Sidebar({ onNavigate, className = '' }) {
     ['clients', 'projects', 'agencies', 'estimates', 'website-leads'].includes(i.id)
   );
   const financeItems = navItems.filter((i) =>
-    ['payments', 'expenses', 'incentives', 'leave', 'payroll', 'payslips', 'leave-payslips', 'approvals', 'reports'].includes(i.id)
+    ['payments', 'client-expenses', 'expenses', 'incentives', 'leave', 'payroll', 'payslips', 'leave-payslips', 'approvals', 'reports'].includes(i.id)
   );
   const settingsItems = navItems.filter((i) =>
     ['settings'].includes(i.id)
@@ -95,7 +96,8 @@ export function Sidebar({ onNavigate, className = '' }) {
                   label: sub.label,
                   active: isSubActive,
                   onClick: () => {
-                    navigate(sub.path, { state: { fresh: Date.now() } });
+                    // already on this page: leave it as it is instead of loading it again
+                    if (location.pathname + location.search !== sub.path) navigate(sub.path);
                     if (onNavigate) onNavigate();
                   },
                 };
@@ -111,7 +113,8 @@ export function Sidebar({ onNavigate, className = '' }) {
               active={isItemPathActive || isAnySubActive}
               items={subItemsList}
               onClick={() => {
-                navigate(item.path, { state: { fresh: Date.now() } });
+                // already on this page: leave it as it is instead of loading it again
+                if (location.pathname + location.search !== item.path) navigate(item.path);
                 if (onNavigate) onNavigate();
               }}
             />
@@ -155,11 +158,11 @@ export function Sidebar({ onNavigate, className = '' }) {
 
       {/* Footer Actions: Install App (PWA) & Logout */}
       <SidebarFooter>
-        {isInstallable && (
+        {!installed && (
           <SidebarItem
             icon={<DownloadIcon className="size-4 text-primary" />}
             label="Install App"
-            onClick={installApp}
+            onClick={pwaInstall.request}
             className="text-primary hover:bg-primary/10 hover:text-primary font-medium cursor-pointer"
           />
         )}

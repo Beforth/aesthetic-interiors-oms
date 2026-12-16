@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { cn } from '../../lib/utils';
 import { PanelLeftIcon, ChevronDownIcon, ChevronRightIcon } from './icons';
+import { useBackToClose } from '../../hooks/useBackToClose';
 
 interface SidebarContextValue {
   collapsed: boolean;
@@ -45,6 +46,8 @@ export function SidebarProvider({
   });
 
   const [openMobile, setOpenMobile] = React.useState<boolean>(false);
+  // the phone's Back button closes the slide-out menu instead of leaving the page
+  useBackToClose(openMobile, () => setOpenMobile(false));
   const [isMobile, setIsMobile] = React.useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(max-width: 1023px)').matches;
@@ -148,8 +151,9 @@ export function Sidebar({ className, children, ...props }: SidebarProps) {
 
         {/* Slide-over panel */}
         <aside
-          role="dialog"
-          aria-modal="true"
+          role={openMobile ? 'dialog' : undefined}
+          aria-modal={openMobile ? true : undefined}
+          aria-hidden={openMobile ? undefined : true}
           className={cn(
             'fixed inset-y-0 left-0 z-50 flex flex-col w-72 max-w-[85vw] bg-card border-r border-border shadow-2xl transition-transform duration-300 ease-in-out',
             openMobile ? 'translate-x-0' : '-translate-x-full',

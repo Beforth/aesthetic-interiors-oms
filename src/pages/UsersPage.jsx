@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../services/apiClient';
 import { userService } from '../services/userService';
 import { roleService } from '../services/roleService';
@@ -10,6 +10,7 @@ import { useToast } from '../context/ToastContext';
 import { formatDate } from '../utils/formatters';
 import { validatePhone, sanitizePhone, validateEmail, validateRequired, validatePassword } from '../utils/validators';
 import { usePagination } from '../hooks/usePagination';
+import { useRememberedState } from '../hooks/useRememberedState';
 
 export function formatDobToPassword(dob) {
   if (!dob) return '';
@@ -38,11 +39,13 @@ import IconButton from '../components/ui/IconButton';
 import StatusBadge from '../components/ui/StatusBadge';
 import Avatar from '../components/ui/Avatar';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Input from '../components/ui/Input';
 import Icon from '../components/ui/Icon';
 import Checkbox from '../components/ui/Checkbox';
 import MoneyInput from '../components/ui/MoneyInput';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
 
 // The role editor's checkboxes come straight from the permission catalog in config/permissions.js, grouped by
 // module. That catalog mirrors the backend's list (accounts/defaults.py), so a role can be given exactly the
@@ -78,19 +81,28 @@ export function UsersPage() {
   const canManageSalary = hasPermission('leave.approve'); // whoever runs payroll sets monthly salaries
   const isAdmin = isOwner || canManageUsers;
 
-  // Open the first tab this person is allowed to use
-  const [activeTab, setActiveTab] = useState(() => {
-    if (hasPermission('users.manage') || isOwner) return 'directory';
-    if (hasPermission('roles.change')) return 'roles';
-    return 'directory';
-  });
+  // The open tab, search, filter and page are kept, so a reload or coming back from a role's page shows the same view.
+  // The address decides the tab (?tab=roles); without it, the tab last used; else the first this person may use.
+  const remember = (name) => `osm.settings.${currentUser?.id || 'me'}.${name}`;
+  const [params, setParams] = useSearchParams();
+  const [lastTab, setLastTab] = useRememberedState(remember('tab'), '');
+  const allowedTabs = [
+    canManageUsers && 'directory',
+    (canManageUsers || canChangeRoles) && 'roles',
+    canManageShifts && 'shifts',
+  ].filter(Boolean);
+  const activeTab = [params.get('tab'), lastTab].find((tab) => allowedTabs.includes(tab)) || allowedTabs[0] || 'directory';
+  const switchTab = (tab) => {
+    setLastTab(tab);
+    setParams({ tab }, { replace: true });
+  };
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]); // every role from the server: { key, label, description, permissions, isSystem, userCount }
   const [loading, setLoading] = useState(true);
 
   // Filters
-  const [searchTerm, setSearchTerm] = useState('');
-  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [searchTerm, setSearchTerm] = useRememberedState(remember('search'), '');
+  const [roleFilter, setRoleFilter] = useRememberedState(remember('role'), 'ALL');
 
   // User Add/Edit Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -100,9 +112,10 @@ export function UsersPage() {
     email: '',
     phone: '',
     birthday: '',
+    joinedOn: '',
     title: '',
     notes: '',
-    role: ROLES.WORKER,
+    role: ROLES.EMPLOYEE,
     password: '',
     status: 'active',
     shiftId: '',
@@ -141,8 +154,8 @@ export function UsersPage() {
   const [deleteRoleLoading, setDeleteRoleLoading] = useState(false);
 
   // Pagination State
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [currentPage, setCurrentPage] = useRememberedState(remember('page'), 1);
+  const [pageSize, setPageSize] = useRememberedState(remember('pageSize'), 10);
 
   // Confirm dialog state for deactivation
   const [confirmTarget, setConfirmTarget] = useState(null);
@@ -177,9 +190,9 @@ export function UsersPage() {
     }
   }, [canManageUsers]);
 
-  // Secondary sub-tab data: load roles ONLY when the 'roles' tab is opened or when the user modal is opened
+  // Roles: for the Roles tab, the Users tab's role filter, and the user form
   useEffect(() => {
-    if ((activeTab === 'roles' || isModalOpen) && (canManageUsers || canChangeRoles)) {
+    if ((activeTab !== 'shifts' || isModalOpen) && (canManageUsers || canChangeRoles)) {
       loadRoles();
     }
   }, [activeTab, isModalOpen, canManageUsers, canChangeRoles]);
@@ -191,6 +204,44 @@ export function UsersPage() {
   );
 
   const rolePager = usePagination(roles);
+  const roleActions = (role) =>
+    canChangeRoles && (
+      <div className="grid grid-cols-2 gap-1 w-[68px] items-center justify-items-center ml-auto">
+        <div className="w-8 h-8 flex items-center justify-center">
+          <IconButton
+            icon="edit"
+            size="sm"
+            ariaLabel={`Edit role ${role.label}`}
+            title="Edit Role"
+            onClick={() => navigate(`/settings/roles/new?edit=${role.key}`)}
+            className="hover:bg-primary/10 text-primary"
+          />
+        </div>
+        <div className="w-8 h-8 flex items-center justify-center">
+          {!role.isSystem ? (
+            <IconButton
+              icon="trash"
+              size="sm"
+              ariaLabel={`Delete role ${role.label}`}
+              title="Delete Role"
+              onClick={() => setDeleteRoleTarget(role)}
+              className="hover:bg-destructive/10 text-destructive"
+            />
+          ) : (
+            <span className="w-8 h-8 block" aria-hidden="true" />
+          )}
+        </div>
+      </div>
+    );
+  // phone list: the role's name is the line, the rest opens on a tap
+  const roleColumns = [
+    { key: 'label', header: 'Role' },
+    { key: 'kind', header: 'Key', render: (role) => `${role.key} · ${role.isSystem ? 'Built-in' : 'Custom'}` },
+    { key: 'description', header: 'Description' },
+    { key: 'permissions', header: 'Permissions', render: (role) => role.permissions.length },
+    { key: 'userCount', header: 'Users' },
+    { key: 'actions', header: 'Actions', render: roleActions },
+  ];
 
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
@@ -211,19 +262,14 @@ export function UsersPage() {
     });
   }, [users, searchTerm, roleFilter]);
 
-  // Reset page when filter or search changes
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, roleFilter, pageSize]);
-
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
 
-  // Clamp current page if total pages decreases
+  // Clamp current page if total pages decreases (not before the users have loaded: there is only one empty page then)
   useEffect(() => {
-    if (currentPage > totalPages) {
+    if (!loading && currentPage > totalPages) {
       setCurrentPage(totalPages);
     }
-  }, [totalPages, currentPage]);
+  }, [loading, totalPages, currentPage]);
 
   const paginatedUsers = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
@@ -238,9 +284,10 @@ export function UsersPage() {
       email: '',
       phone: '',
       birthday: '',
+      joinedOn: '',
       title: '',
       notes: '',
-      role: ROLES.WORKER,
+      role: ROLES.EMPLOYEE,
       password: '',
       status: 'active',
       shiftId: '',
@@ -257,6 +304,7 @@ export function UsersPage() {
       email: user.email,
       phone: user.phone || '',
       birthday: user.birthday || user.birthdate || '',
+      joinedOn: user.joinedOn || '',
       title: user.title || '',
       notes: user.notes || '',
       role: user.role === 'admin' ? ROLES.ADMIN : user.role,
@@ -356,6 +404,7 @@ export function UsersPage() {
         toast.success(`User ${formData.name} updated successfully`);
       } else {
         await userService.createUser({ ...formData, ...shiftFields() });
+        clearDraft('new-user');
         toast.success(`User ${formData.name} created successfully`);
       }
       setIsModalOpen(false);
@@ -679,7 +728,7 @@ export function UsersPage() {
           ...(canManageShifts ? [{ id: 'shifts', label: 'Shifts', icon: 'clock' }] : []),
         ]}
         activeTab={activeTab}
-        onChange={setActiveTab}
+        onChange={switchTab}
       />
 
       {activeTab === 'directory' ? (
@@ -690,7 +739,10 @@ export function UsersPage() {
               <div className="flex-1 w-full">
                 <SearchInput
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => {
+                    setSearchTerm(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   placeholder="Search by staff name, email, phone, or notes..."
                 />
               </div>
@@ -698,7 +750,10 @@ export function UsersPage() {
               <div className="w-full sm:w-64 shrink-0">
                 <Select
                   value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value)}
+                  onChange={(e) => {
+                    setRoleFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   options={[
                     { value: 'ALL', label: 'All Roles' },
                     ...roleSelectOptions.map((opt) => ({
@@ -734,7 +789,18 @@ export function UsersPage() {
       ) : activeTab === 'roles' ? (
         /* Roles: every role from the server with what it holds and how many people use it */
         <Card>
-          <div className="overflow-x-auto">
+          {/* phones: the shared compact list (tap a role for its details) */}
+          <Table
+            className="md:hidden"
+            variant="clean"
+            keyField="key"
+            columns={roleColumns}
+            data={rolePager.paginatedItems}
+            pagination={false}
+            emptyTitle="No roles to show."
+            emptyDescription=""
+          />
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-text-muted border-b border-border">
@@ -758,34 +824,7 @@ export function UsersPage() {
                     <td className="py-3 pr-4 text-right font-mono">{role.permissions.length}</td>
                     <td className="py-3 pr-4 text-right font-mono">{role.userCount}</td>
                     <td className="py-3 text-right">
-                      {canChangeRoles && (
-                        <div className="grid grid-cols-2 gap-1 w-[68px] items-center justify-items-center ml-auto">
-                          <div className="w-8 h-8 flex items-center justify-center">
-                            <IconButton
-                              icon="edit"
-                              size="sm"
-                              ariaLabel={`Edit role ${role.label}`}
-                              title="Edit Role"
-                              onClick={() => navigate(`/settings/roles/new?edit=${role.key}`)}
-                              className="hover:bg-primary/10 text-primary"
-                            />
-                          </div>
-                          <div className="w-8 h-8 flex items-center justify-center">
-                            {!role.isSystem ? (
-                              <IconButton
-                                icon="trash"
-                                size="sm"
-                                ariaLabel={`Delete role ${role.label}`}
-                                title="Delete Role"
-                                onClick={() => setDeleteRoleTarget(role)}
-                                className="hover:bg-destructive/10 text-destructive"
-                              />
-                            ) : (
-                              <span className="w-8 h-8 block" aria-hidden="true" />
-                            )}
-                          </div>
-                        </div>
-                      )}
+                      {roleActions(role)}
                     </td>
                   </tr>
                 ))}
@@ -810,12 +849,12 @@ export function UsersPage() {
       ) : null}
 
       {/* View User Modal */}
-      <Modal
+      <Drawer
         isOpen={Boolean(viewingUser)}
         onClose={() => setViewingUser(null)}
         title="Personnel & Client Profile"
         subtitle={`User ID: ${viewingUser?.id || ''}`}
-        size="md"
+        size="half"
         footer={
           <Button variant="outline" size="sm" onClick={() => setViewingUser(null)}>
             Close
@@ -865,7 +904,7 @@ export function UsersPage() {
             )}
           </div>
         )}
-      </Modal>
+      </Drawer>
 
       {/* Delete User Confirmation Dialog */}
       <ConfirmDialog
@@ -898,6 +937,13 @@ export function UsersPage() {
         }
       >
         <form onSubmit={handleUserSubmit} className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-2">
+          {!editingUser && (
+            <FormDraft
+              formKey="new-user" className="sm:col-span-2"
+              data={formData}
+              onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
+            />
+          )}
           <Input
             label="Full Name"
             required
@@ -958,6 +1004,16 @@ export function UsersPage() {
             }}
             placeholder=" "
             error={formErrors.birthday}
+          />
+
+          <Input
+            label="Joining date"
+            leadingIcon="calendar"
+            type="date"
+            value={formData.joinedOn}
+            onChange={(e) => setFormData({ ...formData, joinedOn: e.target.value })}
+            placeholder=" "
+            helperText="Salary is paid from this day. Left empty, it is today."
           />
 
           <Select

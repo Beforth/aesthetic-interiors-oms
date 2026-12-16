@@ -1,6 +1,7 @@
 import { addNotification } from './notificationService';
 import { apiClient } from './apiClient';
 import { withBackend } from './serviceMode';
+import { isDebug } from '../config/env';
 import {
   mockTodayAttendance,
   mockOfficeLocation,
@@ -16,6 +17,16 @@ const STORAGE_OFFICE_KEY = 'osm_office_location_v3';
 const STORAGE_LEAVE_TYPES_KEY = 'osm_leave_types_v3';
 const STORAGE_REQUESTS_KEY = 'osm_attendance_requests_v3';
 const STORAGE_OFFLINE_PUNCHES_KEY = 'osm_offline_punches_v3';
+const STORAGE_SITES_KEY = 'osm_geofence_sites_v1';
+
+/** Project-site pins saved in mock mode (live mode keeps them on the server). */
+function getStoredSites() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_SITES_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Calculates Haversine distance in meters between two GPS coordinates.
@@ -340,9 +351,39 @@ const mockAttendanceService = {
           radiusMeters: office.radiusMeters,
           type: 'office',
         },
-        ...mockGeofenceSites.filter((s) => s.id !== 'OFFICE_HEAD'),
+        ...getStoredSites(),
+        ...mockGeofenceSites.filter((s) => s.id !== 'OFFICE_HEAD' && !getStoredSites().some((x) => x.name === s.name)),
       ];
     }, 'Geofence sites fetched');
+  },
+
+  /** Where a person can be recorded (mock mode: just the office). */
+  async getPlaces() {
+    const office = getStoredOfficeLocation();
+    return [{ id: 'office', name: office.name, type: 'office', status: null, hasPin: true }];
+  },
+
+  /** Where I may check in (mock mode: every pin). */
+  async getMyCheckInPlaces() {
+    return this.getGeofenceSites();
+  },
+
+  async createGeofenceSite(site) {
+    return apiClient.execute(async () => {
+      const created = { ...site, id: `SITE_${Date.now()}`, type: 'site', isActive: true };
+      localStorage.setItem(STORAGE_SITES_KEY, JSON.stringify([...getStoredSites(), created]));
+      return created;
+    }, 'Site added');
+  },
+
+  async updateGeofenceSite(id, changes) {
+    return apiClient.execute(async () => {
+      const sites = getStoredSites();
+      const existing = sites.find((x) => x.id === id) || { id, type: 'site', isActive: true };
+      const updated = { ...existing, ...changes };
+      localStorage.setItem(STORAGE_SITES_KEY, JSON.stringify([...sites.filter((x) => x.id !== id), updated]));
+      return updated;
+    }, 'Site updated');
   },
 
   async getLeaveTypes() {
@@ -1057,6 +1098,30 @@ const liveAttendanceService = {
   },
 
   /**
+   * Where a person can be recorded: the office, then their projects (every project for Owner and Manager).
+   * Leave out userId for yourself. Each: { id: 'office' | projectId, name, type, status, hasPin }.
+   */
+  async getPlaces(userId) {
+    const rows = await apiClient.get(`${BASE}/places/${userId ? `?userId=${encodeURIComponent(userId)}` : ''}`);
+    return Array.isArray(rows) ? rows : [];
+  },
+
+  /** Where I may check in: the office and my own projects' sites (every site for Owner and Manager). */
+  async getMyCheckInPlaces() {
+    const today = await apiClient.get(`${BASE}/today/`);
+    return Array.isArray(today?.sites) ? today.sites : [];
+  },
+
+  /** A project site's own pin and fence: { name, lat, lng, radiusMeters, projectId }. */
+  async createGeofenceSite(site) {
+    return apiClient.post(`${BASE}/sites/`, site);
+  },
+
+  async updateGeofenceSite(id, changes) {
+    return apiClient.patch(`${BASE}/sites/${id}/`, changes);
+  },
+
+  /**
    * The editable catalogue lives at GET /leave/type-definitions/ and already uses the page's
    * object shape. Local rows with a different name (including mock-only entries) are preserved,
    * and an empty or unreachable backend returns the full local list.
@@ -1173,6 +1238,8 @@ const liveAttendanceService = {
       body.check_out = checkOut24 || req.requestedCheckOut;
       body.checkOut = req.requestedCheckOut;
     }
+    // where the person says they were: 'office' or one of their project ids
+    if (req.place) body.place = String(req.place);
     if (req.employeeName) {
       body.employee_name = req.employeeName;
       body.employeeName = req.employeeName;
@@ -1189,6 +1256,9 @@ const liveAttendanceService = {
       if (err.errors && typeof err.errors === 'object' && Object.keys(err.errors).length > 0) {
         throw err;
       }
+      // With the live server, a request kept only in this browser never reaches the owner for approval,
+      // so the person must see the failure instead of a false "submitted".
+      if (!isDebug()) throw err;
       // If server unreachable, endpoint missing, or returned general 4xx/5xx failure,
       // save to local mock requests gracefully so user workflows are never blocked
       console.warn('Backend submitRequest failed, falling back to local storage:', err);
@@ -1250,7 +1320,7 @@ const liveAttendanceService = {
   },
 
   /** Mark one punch (in or out) for a staff member, or a whole day by status. */
-  async markForStaff({ user, date, action = 'in', punchTime = '', status, checkInTime = '', checkOutTime = '', notes = '' }) {
+  async markForStaff({ user, date, action = 'in', punchTime = '', status, checkInTime = '', checkOutTime = '', notes = '', place = '' }) {
     let rawId = user?.id ?? user?.userId ?? user;
     if (typeof rawId === 'string' && rawId.startsWith('ph-')) {
       const place = parsePlaceholder(rawId);
@@ -1264,6 +1334,7 @@ const liveAttendanceService = {
       date,
     };
     if (notes) body.notes = notes;
+    if (place) body.place = String(place); // the office or one of the person's projects
     if (punchTime) {
       body.punchType = action === 'out' ? 'out' : 'in';
       body.punch_type = action === 'out' ? 'out' : 'in';

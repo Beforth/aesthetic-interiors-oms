@@ -111,6 +111,8 @@ const liveMyFinanceService = {
   createClaim: (data) =>
     apiClient.post(CLAIMS_URL, {
       title: data.title,
+      projectId: data.projectId || '',
+      projectName: data.projectName || '',
       category: data.category,
       amount: Number(data.amount) || 0,
       date: data.date,

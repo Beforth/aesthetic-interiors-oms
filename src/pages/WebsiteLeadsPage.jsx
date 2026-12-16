@@ -12,7 +12,9 @@ import { Select } from '../components/ui/Select';
 import { Table } from '../components/ui/Table';
 import { Badge } from '../components/ui/badge';
 import StatCard from '../components/ui/StatCard';
+import DataToolbar from '../components/ui/DataToolbar';
 import Modal from '../components/ui/Modal';
+import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import {
   EyeIcon,
@@ -24,6 +26,7 @@ import {
   UsersIcon,
 } from '../components/ui/icons';
 import MoneyInput from '../components/ui/MoneyInput';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
 
 const LEAD_STATUSES = [
   'New',
@@ -130,6 +133,7 @@ export function WebsiteLeadsPage() {
         name: form.name.trim(),
         estimatedBudget: Number(form.estimatedBudget) || 0,
       });
+      clearDraft('new-lead');
       toast.success('Lead saved successfully');
       setIsCreateOpen(false);
       setForm(emptyForm);
@@ -237,7 +241,8 @@ export function WebsiteLeadsPage() {
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {/* an even grid: two across on phones and tablets, four on a laptop, every card the same height */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard variant="inline" label="Total leads" value={stats.total} icon={<UsersIcon className="size-5" />} />
         <StatCard variant="inline" label="New inquiries" value={stats.newCount} tone="primary" icon={<GlobeIcon className="size-5" />} />
         <StatCard variant="inline" label="Converted" value={stats.converted} tone="success" icon={<UsersIcon className="size-5" />} />
@@ -245,27 +250,30 @@ export function WebsiteLeadsPage() {
       </div>
 
       <Card title="Lead pipeline" subtitle="All inquiries captured from the website and referrals.">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Input
-            placeholder="Search leads..."
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            className="sm:max-w-xs"
-            aria-label="Search leads"
-          />
-          <Select
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-            options={[
-              { value: 'ALL', label: 'All statuses' },
-              ...LEAD_STATUSES.map((status) => ({ value: status, label: status })),
-            ]}
-            className="sm:max-w-xs"
-            aria-label="Filter by status"
-          />
-        </div>
+        <DataToolbar
+          variant="clean"
+          layout="inline"
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search leads..."
+          filters={
+            <div className="w-44">
+              <Select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+                options={[
+                  { value: 'ALL', label: 'All statuses' },
+                  ...LEAD_STATUSES.map((status) => ({ value: status, label: status })),
+                ]}
+                placeholder=""
+                className="h-9 text-xs"
+                aria-label="Filter by status"
+              />
+            </div>
+          }
+        />
 
-        <div className="mt-4">
+        <div className="mt-2">
           <Table
             columns={columns}
             data={pager.paginatedItems}
@@ -280,6 +288,11 @@ export function WebsiteLeadsPage() {
 
       <Modal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} title="Add lead" size="lg">
         <form onSubmit={handleCreate} className="space-y-4">
+          <FormDraft
+            formKey="new-lead"
+            data={form}
+            onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             <Input label="Name" required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
             <Input label="Phone" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
@@ -298,7 +311,7 @@ export function WebsiteLeadsPage() {
         </form>
       </Modal>
 
-      <Modal isOpen={Boolean(viewing)} onClose={() => setViewing(null)} title={viewing?.name || 'Lead details'} size="md">
+      <Drawer isOpen={Boolean(viewing)} onClose={() => setViewing(null)} title={viewing?.name || 'Lead details'} size="half">
         {viewing && (
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -337,7 +350,7 @@ export function WebsiteLeadsPage() {
             </div>
           </div>
         )}
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         isOpen={!!deleteTarget}

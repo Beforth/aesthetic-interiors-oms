@@ -36,7 +36,7 @@ const CYCLE_NUMBER_FIELDS = [
 ];
 
 const STRUCTURE_NUMBER_FIELDS = [
-  'ctc', 'basic', 'hra', 'conveyance', 'specialAllowance', 'overtimeRate',
+  'ctc', 'basic', 'hra', 'conveyance', 'specialAllowance', 'overtimeRate', 'shiftRate',
   'pfRate', 'esicRate', 'esicThreshold', 'ptAmount', 'tdsAmount',
 ];
 
@@ -69,7 +69,7 @@ export const initialPayrollSettings = {
   esicWages: 'Larger of basic and half of gross',
 };
 
-// Initial Salary Structures (Headings: Site Supervisor, Manager, Worker, Client)
+// Initial Salary Structures (Headings: Site Supervisor, Manager, Employee, Client)
 export const initialStructures = [
   {
     id: 'str-1',
@@ -115,7 +115,7 @@ export const initialStructures = [
   },
   {
     id: 'str-3',
-    name: 'Worker',
+    name: 'Employee',
     note: '',
     payModel: 'Monthly Salary',
     ctc: 25000,
@@ -280,6 +280,8 @@ function normalizeCycle(row) {
     period: source.period || periodFromMonthKey(monthKey) || 'Untitled Period',
     createdDate: normalizeDisplayDate(source.createdDate || source.created_date),
     monthKey,
+    startDate: source.startDate || source.start_date || null,
+    endDate: source.endDate || source.end_date || null,
     totalDays: asNumber(source.totalDays ?? source.total_days, 30),
     sundaysCount: asNumber(source.sundaysCount ?? source.sundays_count, 4),
     employeesCount: asNumber(source.employeesCount ?? source.employees_count, 5),
@@ -308,6 +310,8 @@ function normalizeStructure(row) {
       defaults.specialAllowance
     ),
     overtimeRate: asNumber(source.overtimeRate ?? source.overtime_rate, defaults.overtimeRate),
+    // Shift / Daily templates: pay per day worked
+    shiftRate: asNumber(source.shiftRate ?? source.shift_rate, 0),
     pfEnabled: asBoolean(source.pfEnabled ?? source.pf_enabled ?? defaults.pfEnabled),
     pfRate: asNumber(source.pfRate ?? source.pf_rate, defaults.pfRate),
     esicEnabled: asBoolean(source.esicEnabled ?? source.esic_enabled ?? defaults.esicEnabled),
@@ -386,23 +390,24 @@ function migrateStructures(parsed) {
   const legacyNameMap = {
     'Executive & Management': 'Site Supervisor',
     'Senior Operations & Design': 'Manager',
-    'Site Supervisor & Civil': 'Worker',
+    'Site Supervisor & Civil': 'Employee',
+    Worker: 'Employee', // the role was renamed for the client
     'Warehouse & Skilled Artisan': 'Client',
   };
 
   return parsed.map((item, idx) => {
     const mappedName = legacyNameMap[item.name];
     if (mappedName) return { ...item, name: mappedName };
-    if (idx === 0 && !['Site Supervisor', 'Manager', 'Worker', 'Client'].includes(item.name)) {
+    if (idx === 0 && !['Site Supervisor', 'Manager', 'Employee', 'Client'].includes(item.name)) {
       return { ...item, name: 'Site Supervisor' };
     }
-    if (idx === 1 && !['Site Supervisor', 'Manager', 'Worker', 'Client'].includes(item.name)) {
+    if (idx === 1 && !['Site Supervisor', 'Manager', 'Employee', 'Client'].includes(item.name)) {
       return { ...item, name: 'Manager' };
     }
-    if (idx === 2 && !['Site Supervisor', 'Manager', 'Worker', 'Client'].includes(item.name)) {
-      return { ...item, name: 'Worker' };
+    if (idx === 2 && !['Site Supervisor', 'Manager', 'Employee', 'Client'].includes(item.name)) {
+      return { ...item, name: 'Employee' };
     }
-    if (idx === 3 && !['Site Supervisor', 'Manager', 'Worker', 'Client'].includes(item.name)) {
+    if (idx === 3 && !['Site Supervisor', 'Manager', 'Employee', 'Client'].includes(item.name)) {
       return { ...item, name: 'Client' };
     }
     return item;
@@ -448,7 +453,7 @@ function calculateTotals(cycle) {
     const sundayWorkDays = idx === 1 ? 1 : 0;
     const leavesTaken = ps.unpaidLeaves || 0;
     const unpaidLeaveDays = Math.max(0, leavesTaken - 1);
-    const unusedPaidLeaveEncashed = leavesTaken === 0 ? 1 : 0;
+    const unusedPaidLeaveEncashed = 0; // an unused paid leave lapses: it is not paid out (same rule as the server)
     const payableDays = daysInMonth - unworkedSundays - unpaidLeaveDays + sundayWorkDays;
     const basePay = Math.round(dailyRate * payableDays * 100) / 100;
     const leaveEncashment = Math.round(unusedPaidLeaveEncashed * dailyRate * 100) / 100;
@@ -556,6 +561,14 @@ const mockPayrollService = {
     return [];
   },
 
+  async getLineDays() {
+    return [];
+  },
+
+  async setLineDay() {
+    throw new Error('Days can be changed only when connected to the server.');
+  },
+
   async editLine() {
     throw new Error('Employee changes need the backend.');
   },
@@ -617,7 +630,7 @@ function toApiCycle(data) {
 function toApiStructure(data) {
   const body = pick(data || {}, [
     'name', 'note', 'payModel', 'ctc', 'basic', 'hra', 'conveyance',
-    'specialAllowance', 'overtimeRate', 'pfEnabled', 'pfRate', 'esicEnabled',
+    'specialAllowance', 'overtimeRate', 'shiftRate', 'pfEnabled', 'pfRate', 'esicEnabled',
     'esicRate', 'esicThreshold', 'ptEnabled', 'ptAmount', 'tdsAmount', 'lwfEnabled',
   ]);
   STRUCTURE_NUMBER_FIELDS.forEach((key) => {
@@ -654,7 +667,8 @@ const livePayrollService = {
   },
 
   async createCycle(data) {
-    return normalizeCycle(await apiClient.post(CYCLES_URL, { period: data.period }));
+    const body = data.startDate && data.endDate ? { startDate: data.startDate, endDate: data.endDate } : { period: data.period };
+    return normalizeCycle(await apiClient.post(CYCLES_URL, body));
   },
 
   async deleteCycle(id) {
@@ -678,6 +692,10 @@ const livePayrollService = {
 
   getLines: (cycleId) => apiClient.get(`${CYCLES_URL}${cycleId}/lines/`),
   editLine: (cycleId, lineId, changes) => apiClient.patch(lineUrl(cycleId, lineId), changes),
+  /** Every day of the run for one person: { date, weekday, kind, status, checkIn, checkOut, site, markedBy, pays, future }. */
+  getLineDays: (cycleId, lineId) => apiClient.get(`${lineUrl(cycleId, lineId)}days/`),
+  /** `day`: { date, status: present|half-day|absent|leave, checkInTime, checkOutTime, place, note }. Saves real attendance. */
+  setLineDay: (cycleId, lineId, day) => apiClient.post(`${lineUrl(cycleId, lineId)}days/`, day),
 
   async removeLine(cycleId, lineId) {
     await apiClient.delete(lineUrl(cycleId, lineId));

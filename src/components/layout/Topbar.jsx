@@ -1,15 +1,14 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { projectService } from '../../services/projectService';
-import { clientService } from '../../services/clientService';
-import { taskService } from '../../services/taskService';
-import { userService } from '../../services/userService';
 import Icon from '../ui/Icon';
 import IconButton from '../ui/IconButton';
 import Avatar from '../ui/Avatar';
 import Dropdown from '../ui/Dropdown';
 import { SidebarTrigger } from '../ui/sidebar';
+import GlobalSearch from './GlobalSearch';
+import { InstallAppButton } from '../common/InstallApp';
 import TaskAllocationModal from '../common/TaskAllocationModal';
 import { ChangePasswordModal } from '../domain/PasswordModals';
 import { useNotifications } from '../../hooks/useNotifications';
@@ -22,7 +21,8 @@ import notificationService from '../../services/notificationService';
  * @param {Object} props
  * @param {function(): void} props.onToggleMobileMenu
  */
-export function Topbar({ onToggleMobileMenu }) {
+/** `userOnly`: the home screen of the tabbed layout (kept for callers; the search box now shows there too). */
+export function Topbar({ onToggleMobileMenu, userOnly = false, onHome }) {
   const { currentUser, logout, hasPermission } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -75,6 +75,10 @@ export function Topbar({ onToggleMobileMenu }) {
   // Notifications bell popover
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const notificationRef = useRef(null);
+  const notificationPanelRef = useRef(null);
+  // where the panel opens (under the bell), and which items were new when it opened (they stay highlighted)
+  const [panelAt, setPanelAt] = useState(null);
+  const [newIds, setNewIds] = useState(() => new Set());
 
   const markNotificationsRead = useCallback(() => {
     setNotifications((prev) =>
@@ -87,8 +91,13 @@ export function Topbar({ onToggleMobileMenu }) {
 
   const handleBellClick = () => {
     const opening = !isNotificationsOpen;
+    if (opening) {
+      const r = notificationRef.current?.getBoundingClientRect();
+      if (r) setPanelAt({ top: r.bottom + 8, right: Math.max(12, window.innerWidth - r.right) });
+      setNewIds(new Set(notifications.filter((n) => n.unread).map((n) => n.id)));
+      markNotificationsRead();
+    }
     setIsNotificationsOpen(opening);
-    if (opening) markNotificationsRead();
   };
 
   const handleSeeMore = () => {
@@ -100,7 +109,11 @@ export function Topbar({ onToggleMobileMenu }) {
   // Close the bell popover on outside click / Escape
   useEffect(() => {
     function handleClickOutside(event) {
-      if (notificationRef.current && !notificationRef.current.contains(event.target)) {
+      if (
+        notificationRef.current &&
+        !notificationRef.current.contains(event.target) &&
+        !notificationPanelRef.current?.contains(event.target)
+      ) {
         setIsNotificationsOpen(false);
       }
     }
@@ -132,115 +145,6 @@ export function Topbar({ onToggleMobileMenu }) {
   // "Change password" in the account menu
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
 
-  // Global search state
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const searchContainerRef = useRef(null);
-  const searchInputRef = useRef(null);
-
-  // Search dataset cache
-  const [searchData, setSearchData] = useState({
-    projects: [],
-    clients: [],
-    tasks: [],
-    users: [],
-  });
-
-  useEffect(() => {
-    // Preload searchable records for instant snappy navbar search
-    Promise.all([
-      projectService.getAllProjects().catch(() => []),
-      clientService.getAllClients().catch(() => []),
-      taskService.getAllTasks().catch(() => []),
-      userService.getAllUsers().catch(() => []),
-    ]).then(([projects, clients, tasks, users]) => {
-      setSearchData({
-        projects: projects || [],
-        clients: clients || [],
-        tasks: tasks || [],
-        users: users || [],
-      });
-    });
-  }, [location.pathname]);
-
-  // Close search popover when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (searchContainerRef.current && !searchContainerRef.current.contains(event.target)) {
-        setIsSearchOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  // Global Ctrl+K / Cmd+K search shortcut listener
-  useEffect(() => {
-    function handleKeyDown(e) {
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        setIsSearchOpen(true);
-      } else if (e.key === 'Escape') {
-        setIsSearchOpen(false);
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  // Compute live search matches
-  const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return null;
-
-    const matchedProjects = searchData.projects
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          (p.clientName && p.clientName.toLowerCase().includes(q)) ||
-          (p.siteAddress && p.siteAddress.toLowerCase().includes(q))
-      )
-      .slice(0, 3);
-
-    const matchedClients = searchData.clients
-      .filter(
-        (c) =>
-          c.name.toLowerCase().includes(q) ||
-          (c.phone && c.phone.includes(q)) ||
-          (c.city && c.city.toLowerCase().includes(q))
-      )
-      .slice(0, 3);
-
-    const matchedTasks = searchData.tasks
-      .filter(
-        (t) =>
-          t.title.toLowerCase().includes(q) ||
-          (t.assignedToName && t.assignedToName.toLowerCase().includes(q)) ||
-          (t.projectName && t.projectName.toLowerCase().includes(q))
-      )
-      .slice(0, 3);
-
-    const matchedUsers = searchData.users
-      .filter(
-        (u) =>
-          u.name.toLowerCase().includes(q) ||
-          (u.role && u.role.toLowerCase().includes(q)) ||
-          (u.email && u.email.toLowerCase().includes(q))
-      )
-      .slice(0, 3);
-
-    const totalMatches =
-      matchedProjects.length + matchedClients.length + matchedTasks.length + matchedUsers.length;
-
-    return {
-      projects: matchedProjects,
-      clients: matchedClients,
-      tasks: matchedTasks,
-      users: matchedUsers,
-      totalMatches,
-    };
-  }, [searchQuery, searchData]);
 
   const handleSignOut = async () => {
     try {
@@ -252,11 +156,6 @@ export function Topbar({ onToggleMobileMenu }) {
     }
   };
 
-  const handleSelectSearchResult = (path) => {
-    setIsSearchOpen(false);
-    setSearchQuery('');
-    navigate(path);
-  };
 
   const userMenuItems = [
     {
@@ -302,240 +201,27 @@ export function Topbar({ onToggleMobileMenu }) {
 
   return (
     <>
-      <header className="h-14 bg-background lg:bg-transparent border-b border-border lg:border-b-0 px-3 sm:px-4 lg:px-1 flex items-center justify-between shrink-0 z-30">
+      {/* three columns, the outer two equal, so the search box sits in the exact middle of the bar */}
+      <header className="h-16 bg-background lg:bg-transparent border-b border-border lg:border-b-0 px-3 sm:px-4 lg:px-1 grid grid-cols-[auto_minmax(0,1fr)_auto] lg:grid-cols-[1fr_minmax(0,36rem)_1fr] items-center gap-2 shrink-0 z-30">
         {/* Left Section: Mobile Sidebar Drawer Trigger (Desktop trigger is beside Aesthetic Interiors heading) */}
-        <div className="flex items-center lg:hidden">
-          <SidebarTrigger />
+        <div className="flex items-center">
+          <span className="lg:hidden">
+            <SidebarTrigger />
+          </span>
         </div>
 
-        {/* Center Section: Global Quick Search with Autocomplete */}
-        <div ref={searchContainerRef} className="relative flex-1 max-w-xs sm:max-w-sm lg:max-w-md mx-2 sm:mx-3 lg:ml-0">
-          <div className="relative flex items-center">
-            <Icon
-              name="search"
-              size={14}
-              className="absolute left-4 text-text-muted pointer-events-none"
-            />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setIsSearchOpen(true);
-              }}
-              onFocus={() => setIsSearchOpen(true)}
-              onClick={() => setIsSearchOpen(true)}
-              placeholder="Search projects, clients, tasks, muster..."
-              className="w-full h-11 pl-11 pr-20 py-1 text-[13px] bg-card border border-border rounded-full text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:bg-card focus:border-border transition-all cursor-pointer focus:cursor-text"
-            />
-            <div className="absolute right-3 flex items-center gap-1.5">
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="text-muted-foreground hover:text-foreground text-xs p-1 rounded cursor-pointer"
-                  title="Clear query"
-                >
-                  ✕
-                </button>
-              ) : null}
-              <kbd
-                onClick={(e) => {
-                  e.stopPropagation();
-                  searchInputRef.current?.focus();
-                  setIsSearchOpen(true);
-                }}
-                className="hidden sm:inline-flex items-center gap-0.5 px-2.5 py-1 text-[11px] font-medium text-muted-foreground bg-muted hover:bg-secondary rounded-full border border-border cursor-pointer select-none transition-colors"
-                title="Click or press Ctrl+K to search"
-              >
-                <span>Ctrl</span>
-                <span>K</span>
-              </kbd>
-            </div>
-          </div>
-
-          {/* Autocomplete Search Dropdown & Command Palette */}
-          {isSearchOpen && (
-            <div className="absolute top-full left-0 right-0 mt-1.5 bg-popover text-popover-foreground border border-border rounded-xl shadow-xl overflow-hidden z-50 max-h-96 overflow-y-auto divide-y divide-border/50 animate-fadeIn">
-              {searchResults ? (
-                searchResults.totalMatches === 0 ? (
-                  <div className="p-4 text-center text-xs text-muted-foreground">
-                    No matches found for <span className="font-semibold text-foreground">"{searchQuery}"</span>
-                  </div>
-                ) : (
-                  <>
-                    {/* Projects */}
-                    {searchResults.projects.length > 0 && (
-                      <div className="p-2">
-                        <div className="text-[10px] uppercase font-bold text-muted-foreground px-2 py-1 flex items-center gap-1.5">
-                          <Icon name="briefcase" size={12} className="text-primary" />
-                          <span>Projects</span>
-                        </div>
-                        {searchResults.projects.map((proj) => (
-                          <button
-                            key={proj.id}
-                            type="button"
-                            onClick={() => handleSelectSearchResult(`/projects/${proj.id}`)}
-                            className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-muted flex items-center justify-between text-xs transition-colors cursor-pointer"
-                          >
-                            <div className="truncate">
-                              <span className="font-semibold text-foreground">{proj.name}</span>
-                              <span className="text-[11px] text-muted-foreground ml-2">{proj.clientName}</span>
-                            </div>
-                            <span className="text-[10px] text-primary shrink-0 font-medium ml-2">
-                              View →
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Tasks */}
-                    {searchResults.tasks.length > 0 && (
-                      <div className="p-2">
-                        <div className="text-[10px] uppercase font-bold text-muted-foreground px-2 py-1 flex items-center gap-1.5">
-                          <Icon name="clipboard-list" size={12} className="text-warning" />
-                          <span>Tasks</span>
-                        </div>
-                        {searchResults.tasks.map((task) => (
-                          <button
-                            key={task.id}
-                            type="button"
-                            onClick={() => handleSelectSearchResult('/tasks')}
-                            className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-muted flex items-center justify-between text-xs transition-colors cursor-pointer"
-                          >
-                            <div className="truncate">
-                              <span className="font-medium text-foreground">{task.title}</span>
-                              {task.assignedToName && (
-                                <span className="text-[11px] text-muted-foreground ml-2">({task.assignedToName})</span>
-                              )}
-                            </div>
-                            <span className="text-[10px] text-warning shrink-0 font-medium ml-2">
-                              Task Board →
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Clients */}
-                    {searchResults.clients.length > 0 && (
-                      <div className="p-2">
-                        <div className="text-[10px] uppercase font-bold text-muted-foreground px-2 py-1 flex items-center gap-1.5">
-                          <Icon name="users" size={12} className="text-info" />
-                          <span>Clients</span>
-                        </div>
-                        {searchResults.clients.map((client) => (
-                          <button
-                            key={client.id}
-                            type="button"
-                            onClick={() => handleSelectSearchResult('/clients')}
-                            className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-muted flex items-center justify-between text-xs transition-colors cursor-pointer"
-                          >
-                            <div className="truncate">
-                              <span className="font-semibold text-foreground">{client.name}</span>
-                              <span className="text-[11px] text-muted-foreground ml-2">{client.city || client.phone}</span>
-                            </div>
-                            <span className="text-[10px] text-info shrink-0 font-medium ml-2">
-                              Directory →
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Team Members */}
-                    {searchResults.users.length > 0 && (
-                      <div className="p-2">
-                        <div className="text-[10px] uppercase font-bold text-muted-foreground px-2 py-1 flex items-center gap-1.5">
-                          <Icon name="attendance" size={12} className="text-primary" />
-                          <span>Staff & Team</span>
-                        </div>
-                        {searchResults.users.map((user) => (
-                          <button
-                            key={user.id}
-                            type="button"
-                            onClick={() => handleSelectSearchResult('/attendance')}
-                            className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-muted flex items-center justify-between text-xs transition-colors cursor-pointer"
-                          >
-                            <div className="truncate">
-                              <span className="font-semibold text-foreground">{user.name}</span>
-                              <span className="text-[11px] text-muted-foreground ml-2">{user.role}</span>
-                            </div>
-                            <span className="text-[10px] text-primary shrink-0 font-medium ml-2">
-                              Muster →
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )
-              ) : (
-                /* Instant Command Palette on click / Ctrl+K */
-                <div className="p-3 space-y-2.5">
-                  <div className="px-1 text-[10px] uppercase font-bold text-muted-foreground flex items-center justify-between">
-                    <span>Quick Navigation</span>
-                    <span className="text-[10px] font-mono font-medium text-muted-foreground">ESC to close</span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {[
-                      { label: 'Dashboard', path: '/', icon: 'dashboard', color: 'text-primary' },
-                      { label: 'Site Tasks', path: '/tasks', icon: 'clipboard-list', color: 'text-warning' },
-                      { label: 'Projects', path: '/projects', icon: 'briefcase', color: 'text-primary' },
-                      { label: 'Attendance', path: '/attendance', icon: 'attendance', color: 'text-success' },
-                      { label: 'Clients', path: '/clients', icon: 'users', color: 'text-info' },
-                      { label: 'Billing', path: '/payments', icon: 'currency-inr', color: 'text-destructive' },
-                    ]
-                      // Billing is for staff who handle payments; a client has no payments screen
-                      .filter((nav) => nav.path !== '/payments' || hasPermission('payments.client.manage') || hasPermission('payments.labour.manage'))
-                      .map((nav) => (
-                      <button
-                        key={nav.path}
-                        type="button"
-                        onClick={() => handleSelectSearchResult(nav.path)}
-                        className="flex items-center gap-2 p-2 rounded-lg bg-secondary hover:bg-muted text-xs text-foreground transition-colors text-left border border-border/50"
-                      >
-                        <Icon name={nav.icon} size={15} className={nav.color} />
-                        <span className="font-medium truncate">{nav.label}</span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {searchData.projects.length > 0 && (
-                    <div className="pt-2 border-t border-border/60">
-                      <div className="px-1 pb-1.5 text-[10px] uppercase font-bold text-muted-foreground">
-                        Active Sites
-                      </div>
-                      <div className="space-y-1">
-                        {searchData.projects.slice(0, 3).map((proj) => (
-                          <button
-                            key={proj.id}
-                            type="button"
-                            onClick={() => handleSelectSearchResult(`/projects/${proj.id}`)}
-                            className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-muted flex items-center justify-between text-xs transition-colors"
-                          >
-                            <span className="font-medium text-foreground truncate">{proj.name}</span>
-                            <span className="text-[10px] text-primary font-semibold shrink-0 ml-2">Open Site →</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="px-2.5 py-1.5 text-[11px] text-muted-foreground bg-muted/70 rounded-lg flex items-center justify-between">
-                    <span>Type to search across projects, trades, clients, or team</span>
-                    <span className="font-mono text-[10px] font-semibold bg-card px-1.5 py-0.5 rounded border border-border">Ctrl+K</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+        {/* Centre: the same search box for every role */}
+        <div className="flex min-w-0 justify-center">
+          <GlobalSearch className="min-w-0" />
         </div>
 
         {/* Right Section: Notifications, Avatar & Logout Icon */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        <div className="flex items-center justify-end gap-1 sm:gap-2 shrink-0">
+          {/* Home: back to the app icons (tabbed layout only) */}
+          {onHome && <IconButton icon="home" size="md" variant="outline" ariaLabel="Home" title="Home" onClick={onHome} />}
+
+          <InstallAppButton iconOnly />
+
           {/* Notifications — the bell opens a small popover with recent items */}
           <div className="relative" ref={notificationRef}>
             <IconButton
@@ -553,65 +239,76 @@ export function Topbar({ onToggleMobileMenu }) {
               </span>
             )}
 
-            {isNotificationsOpen && (
-              <div
-                role="dialog"
-                aria-label="Recent notifications"
-                className="absolute right-0 top-full mt-2 z-50 w-[19rem] max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-popover text-popover-foreground shadow-lg animate-in fade-in zoom-in-95 duration-150"
-              >
-                <div className="flex items-center justify-between px-3 py-2 border-b border-border">
-                  <span className="text-xs font-bold text-foreground">Notifications</span>
-                  {unreadCount > 0 && (
-                    <span className="text-[10px] font-semibold text-primary">
-                      {unreadCount} new
-                    </span>
-                  )}
-                </div>
-
-                {recentNotifications.length === 0 ? (
-                  <div className="px-3 py-6 text-center text-xs text-muted-foreground">
-                    No recent notifications
-                  </div>
-                ) : (
-                  <div className="max-h-72 overflow-y-auto divide-y divide-border">
-                    {recentNotifications.map((notification) => (
-                      <button
-                        key={notification.id}
-                        type="button"
-                        onClick={() => {
-                          setIsNotificationsOpen(false);
-                          navigate(notification.path || '/notifications');
-                        }}
-                        className="w-full flex items-start gap-2.5 px-3 py-2.5 text-left hover:bg-muted/60 transition-colors cursor-pointer"
-                      >
-                        <span className="size-7 shrink-0 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                          <Icon name={notification.icon || 'bell'} size={14} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-xs font-semibold text-foreground truncate">
-                            {notification.title}
-                          </span>
-                          <span className="block text-[11px] text-muted-foreground truncate">
-                            {notification.description}
-                          </span>
-                          <span className="block text-[10px] text-muted-foreground mt-0.5">
-                            {notification.time}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleSeeMore}
-                  className="w-full px-3 py-2.5 border-t border-border text-xs font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+            {/* The panel is drawn on top of the whole page, so no bar or tab below the header can cover it */}
+            {isNotificationsOpen &&
+              panelAt &&
+              createPortal(
+                <div
+                  ref={notificationPanelRef}
+                  role="dialog"
+                  aria-label="Notifications"
+                  style={{ top: panelAt.top, right: panelAt.right }}
+                  className="fixed z-[70] flex max-h-[min(34rem,calc(100dvh-6rem))] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl animate-in fade-in zoom-in-95 duration-150 max-sm:!left-3 max-sm:!right-3 max-sm:w-auto"
                 >
-                  See more
-                </button>
-              </div>
-            )}
+                  <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+                    <span className="text-sm font-semibold text-foreground">Notifications</span>
+                    {newIds.size > 0 && (
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{newIds.size} new</span>
+                    )}
+                  </div>
+
+                  {recentNotifications.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+                      <span className="grid size-11 place-items-center rounded-2xl bg-muted text-muted-foreground">
+                        <Icon name="bell" size={20} />
+                      </span>
+                      <span className="text-sm font-medium text-foreground">You're all caught up</span>
+                      <span className="text-xs text-muted-foreground">New updates will show here.</span>
+                    </div>
+                  ) : (
+                    <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+                      {recentNotifications.map((notification) => {
+                        const fresh = newIds.has(notification.id);
+                        return (
+                          <li key={notification.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsNotificationsOpen(false);
+                                navigate(notification.path || '/notifications');
+                              }}
+                              className={`flex w-full cursor-pointer items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60 ${fresh ? 'bg-primary/5' : ''}`}
+                            >
+                              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                                <Icon name={notification.icon || 'bell'} size={16} />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-start justify-between gap-2">
+                                  <span className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">{notification.title}</span>
+                                  {fresh && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label="New" />}
+                                </span>
+                                {notification.description && (
+                                  <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-muted-foreground">{notification.description}</span>
+                                )}
+                                {notification.time && <span className="mt-1 block text-[11px] text-muted-foreground">{notification.time}</span>}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleSeeMore}
+                    className="w-full shrink-0 cursor-pointer border-t border-border px-4 py-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/5"
+                  >
+                    See all notifications
+                  </button>
+                </div>,
+                document.body
+              )}
           </div>
 
           {/* User Profile Avatar Dropdown */}
