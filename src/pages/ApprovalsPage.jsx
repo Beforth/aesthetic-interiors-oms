@@ -12,6 +12,7 @@ import StatCard from '../components/ui/StatCard';
 import Tabs from '../components/ui/Tabs';
 import Table from '../components/ui/Table';
 import SearchInput from '../components/ui/SearchInput';
+import MobileFilters from '../components/ui/MobileFilters';
 import Select from '../components/ui/Select';
 import {
   ClipboardCheckIcon,
@@ -234,11 +235,6 @@ export function ApprovalsPage() {
       <PageHeader
         title="Approvals"
         subtitle="Leave, attendance, payout and project requests waiting on a manager decision."
-        actions={
-          <Button variant="outline" size="sm" leadingIcon="refresh" onClick={reload}>
-            Refresh
-          </Button>
-        }
       />
 
       {summary && (
@@ -262,9 +258,10 @@ export function ApprovalsPage() {
           }))}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <div className="w-full sm:w-64">
+          <div className="min-w-0 flex-1 lg:w-64 lg:flex-none">
             <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or request" />
           </div>
+          <MobileFilters active={kindFilter !== 'all' ? 1 : 0}>
           <Select
             aria-label="Request type"
             value={kindFilter}
@@ -278,6 +275,7 @@ export function ApprovalsPage() {
               Clear
             </Button>
           )}
+          </MobileFilters>
         </div>
       </div>
 

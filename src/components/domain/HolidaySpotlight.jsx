@@ -236,15 +236,17 @@ function daysUntil(iso) {
 
 /** The next company holiday as a blue banner, with the one after it and the yearly calendar. */
 export function HolidaySpotlight({ className }) {
-  const [upcoming, setUpcoming] = useState(() => holidayService.getUpcomingHolidays(2));
-  const [all, setAll] = useState(() => holidayService.getAllActiveHolidays());
+  const [upcoming, setUpcoming] = useState([]);
+  const [all, setAll] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
+    // the live service answers with a promise, the sample one at once
     const refresh = () => {
-      setUpcoming(holidayService.getUpcomingHolidays(2));
-      setAll(holidayService.getAllActiveHolidays());
+      Promise.resolve(holidayService.getUpcomingHolidays(2)).then((rows) => setUpcoming(rows || []), () => {});
+      Promise.resolve(holidayService.getAllActiveHolidays()).then((rows) => setAll(rows || []), () => {});
     };
+    refresh();
     window.addEventListener('osm_holidays_updated', refresh);
     window.addEventListener('storage', refresh);
     return () => {

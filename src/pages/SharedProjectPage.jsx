@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { portalService } from '../services/portalService';
+import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import Spinner from '../components/ui/Spinner';
 import EmptyState from '../components/ui/EmptyState';
 import ClientProjectUpdate from '../components/domain/ClientProjectUpdate';
@@ -50,6 +51,17 @@ export function SharedProjectPage() {
       cancelled = true;
     };
   }, [token]);
+
+  // re-check quietly, so what staff record shows up on an open link without a reload
+  useLiveRefresh(() => {
+    portalService
+      .getPublicUpdate(token)
+      .then((result) => {
+        setData(result);
+        setError('');
+      })
+      .catch(() => {});
+  });
 
   return (
     <div className="min-h-dvh bg-background text-foreground">

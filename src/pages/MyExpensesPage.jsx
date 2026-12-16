@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { myFinanceService } from '../services/myFinanceService';
+import { projectService } from '../services/projectService';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { usePagination } from '../hooks/usePagination';
 import { cn } from '../lib/utils';
@@ -60,7 +61,7 @@ function serverErrors(err) {
 }
 
 /**
- * Expenses for someone on staff (for example a site worker): they ask for money back or for a salary advance for
+ * Expenses for someone on staff (for example a site employee): they ask for money back or for a salary advance for
  * THEMSELVES, follow the status of what they sent, and can withdraw a request while it is still pending. They never
  * see anyone else's requests and cannot approve, edit or delete.
  */
@@ -77,6 +78,23 @@ export function MyExpensesPage({ mode }) {
   const [statusFilter, setStatusFilter] = useState('ALL');
 
   const [adding, setAdding] = useState(false); // the full-screen Add Expense form
+  const [projects, setProjects] = useState([]); // the projects this person can tag an expense to
+
+  // Load the project list only when the form opens; someone who may not list projects simply gets none.
+  useEffect(() => {
+    if (!adding) return undefined;
+    let cancelled = false;
+    Promise.resolve(projectService.getAllProjects())
+      .then((rows) => {
+        if (!cancelled) setProjects(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (!cancelled) setProjects([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [adding]);
   const [advanceOpen, setAdvanceOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -122,16 +140,17 @@ export function MyExpensesPage({ mode }) {
 
   // ---------------------------------------------------------------- new request
   /** One claim per payment row of the shared Add Expense form. The server makes each one the person's own. */
-  const saveClaims = async ({ date, description, payments }) => {
+  const saveClaims = async ({ date, project, payments }) => {
     for (const p of payments) {
       if (!(Number(p.amount) > 0)) continue;
       await myFinanceService.createClaim({
-        title: (p.title || description || 'Business expense').trim(),
+        projectId: project || '',
+        projectName: projects.find((item) => String(item.id) === String(project))?.name || '',
+        title: p.title.trim(),
         category: p.category,
         amount: p.amount,
         date,
         paymentMethod: p.paymentMethod,
-        notes: (description || '').trim(),
         receiptName: p.receiptName,
         receiptUrl: p.receiptUrl,
       });
@@ -201,7 +220,7 @@ export function MyExpensesPage({ mode }) {
     return (
       <AddExpenseView
         employeeOptions={[{ value: 'Myself', label: `Myself (${currentUser?.name || 'Me'})` }]}
-        statusOptions={[{ value: 'pending', label: 'Pending approval' }]}
+        projectOptions={projects.map((item) => ({ value: String(item.id), label: item.name }))}
         onBack={() => setAdding(false)}
         onSubmit={saveClaims}
       />
@@ -212,10 +231,11 @@ export function MyExpensesPage({ mode }) {
     <div className="space-y-4 pb-16 animate-in fade-in duration-200">
       <Tabs
         activeTab={tab}
-        onChange={(id) => navigate(id === 'advances' ? '/expenses/advances' : '/expenses/claims')}
+        onChange={(id) => navigate(`/expenses/${id}`)}
         tabs={[
           { id: 'claims', label: 'Expense claims' },
           { id: 'advances', label: 'Salary advances' },
+          { id: 'wastage', label: 'Wastage' },
         ]}
       />
 
@@ -235,7 +255,6 @@ export function MyExpensesPage({ mode }) {
             variant="clean"
             loading={loading}
             columns={[
-              { key: 'date', header: 'Date', render: (r) => <span className={cn('font-mono text-muted-foreground', dim(r))}>{formatDate(r.date)}</span> },
               {
                 key: 'title',
                 header: 'Expense',
@@ -246,6 +265,7 @@ export function MyExpensesPage({ mode }) {
                   </div>
                 ),
               },
+              { key: 'date', header: 'Date', render: (r) => <span className={cn('font-mono text-muted-foreground', dim(r))}>{formatDate(r.date)}</span> },
               { key: 'amount', header: 'Amount', render: (r) => <span className={cn('font-mono font-semibold text-foreground', dim(r))}>{formatCurrency(r.amount)}</span> },
               { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
               { key: 'actions', header: 'Actions', align: 'right', render: actions('claim') },
@@ -273,8 +293,8 @@ export function MyExpensesPage({ mode }) {
             variant="clean"
             loading={loading}
             columns={[
-              { key: 'createdAt', header: 'Requested', render: (r) => <span className={cn('text-muted-foreground', dim(r))}>{formatDate(r.createdAt || r.date)}</span> },
               { key: 'title', header: 'Purpose', render: (r) => <span className={cn('font-semibold text-foreground', dim(r))}>{r.title}</span> },
+              { key: 'createdAt', header: 'Requested', render: (r) => <span className={cn('text-muted-foreground', dim(r))}>{formatDate(r.createdAt || r.date)}</span> },
               {
                 key: 'amount',
                 header: 'Amount',

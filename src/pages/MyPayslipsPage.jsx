@@ -24,10 +24,16 @@ function Line({ label, value, tone }) {
 /** One payslip as a printable sheet. Only this sheet is printed or saved as a PDF (see `.print-payslip`). */
 export function PayslipSheet({ slip, company, statusText }) {
   const earnings = [
-    ['Basic pay', slip.basicPay],
-    ['HRA', slip.hra],
-    ...(Number(slip.conveyance) ? [['Conveyance', slip.conveyance]] : []),
-    ['Special allowance', slip.specialAllowance],
+    // a Shift / Daily payslip is days worked x rate per day, plus overtime: no HRA or allowances to list
+    ...(slip.payModel === 'Shift / Daily' || slip.payModel === 'Per Day'
+      ? [['Pay for days worked', slip.basicPay]]
+      : [
+          ['Basic pay', slip.basicPay],
+          ['HRA', slip.hra],
+          ...(Number(slip.conveyance) ? [['Conveyance', slip.conveyance]] : []),
+          ['Special allowance', slip.specialAllowance],
+        ]),
+    ...(Number(slip.overtimePay) ? [['Overtime', slip.overtimePay]] : []),
     ...(Number(slip.bonus) ? [['Bonus', slip.bonus]] : []),
     ...(Number(slip.leaveEncashment) ? [['Leave encashment', slip.leaveEncashment]] : []),
   ];
@@ -161,7 +167,7 @@ export function MyPayslipsPage() {
         <div className="no-print flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setOpen(null)}
+            data-page-back onClick={() => setOpen(null)}
             className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeftIcon className="size-4" />

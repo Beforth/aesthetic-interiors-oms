@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { userService } from '../services/userService';
 import { expenseService } from '../services/expenseService';
 import { projectService } from '../services/projectService';
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from '../data/expenses';
@@ -23,7 +24,7 @@ import StatCard from '../components/ui/StatCard';
 import Table from '../components/ui/Table';
 import Select from '../components/ui/Select';
 import { Badge } from '../components/ui/Badge';
-import AddExpenseView, { PAYMENT_OPTIONS } from '../components/domain/AddExpenseView';
+import AddExpenseView, { CATEGORY_OPTIONS, PAYMENT_OPTIONS } from '../components/domain/AddExpenseView';
 import AdvanceRequestModal from '../components/domain/AdvanceRequestModal';
 
 import {
@@ -139,7 +140,7 @@ export function ExpensesPage({ mode }) {
   }, [mode, location.pathname]);
 
   const handleTabChange = (tabKey) => {
-    navigate(tabKey === 'advances' ? '/expenses/advances' : '/expenses/claims');
+    navigate(`/expenses/${tabKey}`);
   };
 
   const isAdminOrManager =
@@ -150,6 +151,15 @@ export function ExpensesPage({ mode }) {
   // ---------------------------------------------------------------------------
   const [expenses, setExpenses] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [staff, setStaff] = useState([]); // who a claim can be for: everyone but clients and yourself
+
+  useEffect(() => {
+    Promise.resolve(userService.getAllUsers())
+      .then((users) =>
+        setStaff((users || []).filter((u) => u.role !== 'client' && String(u.id) !== String(currentUser?.id)))
+      )
+      .catch(() => toast.error('Could not load the employee list'));
+  }, [currentUser?.id, toast]);
   const [loading, setLoading] = useState(true);
 
   // Business Claims Filters
@@ -201,9 +211,13 @@ export function ExpensesPage({ mode }) {
       const matchesStatus =
         claimStatusFilter === 'ALL' || e.status?.toLowerCase() === claimStatusFilter.toLowerCase();
 
+      const inCategory = (name) => Boolean(e.category?.toLowerCase().includes(name.toLowerCase()));
       const matchesCategory =
         claimCategoryFilter === 'ALL' ||
-        (e.category && e.category.toLowerCase().includes(claimCategoryFilter.toLowerCase()));
+        // "Other" is anything the person wrote in themselves
+        (claimCategoryFilter === 'Other'
+          ? !CATEGORY_OPTIONS.some((name) => name !== 'Other' && inCategory(name))
+          : inCategory(claimCategoryFilter));
 
       const matchesPayment =
         claimPaymentFilter === 'ALL' ||
@@ -224,23 +238,24 @@ export function ExpensesPage({ mode }) {
   }, [expenses]);
 
   /** Saves what the shared Add Expense form collected: one claim per payment row. */
-  const handleCreateClaims = async ({ employee, date, description, status, payments }) => {
-    const staffName = employee === 'Myself' ? currentUser?.name || 'Staff Member' : employee;
+  const handleCreateClaims = async ({ employee, date, project, payments }) => {
+    const person = employee === 'Myself' ? currentUser : staff.find((u) => String(u.id) === employee);
+    if (!person) throw new Error('Choose the employee again');
     for (const p of payments) {
       if (!Number(p.amount) > 0) continue;
       await expenseService.createExpense({
-        title: p.title || description || 'General Business Claim',
+        title: p.title.trim(),
         category: p.category || 'Office',
         amount: Number(p.amount) || 0,
         date,
-        spentBy: staffName,
+        spentBy: person.name,
+        spentById: String(person.id || ''),
         paymentMethod: p.paymentMethod || 'Cash',
-        status: status === 'draft' ? 'pending' : status,
-        notes: description || '',
+        status: 'pending',
         receiptName: p.receiptName || '',
         receiptUrl: p.receiptUrl || '',
-        projectId: projects[0]?.id || '',
-        projectName: 'General Overhead',
+        projectId: project || '',
+        projectName: projects.find((item) => String(item.id) === String(project))?.name || 'General Overhead',
       });
     }
     toast.success('Expense claim saved successfully!');
@@ -422,18 +437,16 @@ export function ExpensesPage({ mode }) {
   // (payment chip and category helpers defined at module level above)
 
   // ---------------------------------------------------------------------------
-  // FULL PAGE VIEW: ADD EXPENSE (shared with the worker's Expenses tab)
+  // FULL PAGE VIEW: ADD EXPENSE (shared with the employee's Expenses tab)
   // ---------------------------------------------------------------------------
   if (isAddExpenseView) {
     return (
       <AddExpenseView
         employeeOptions={[
           { value: 'Myself', label: `Myself (${currentUser?.name || 'Admin'})` },
-          { value: 'Amit Deshmukh', label: 'Amit Deshmukh' },
-          { value: 'nilesh', label: 'nilesh' },
-          { value: 'Super Admin', label: 'Super Admin' },
-          { value: 'Vikas Jadhav', label: 'Vikas Jadhav' },
+          ...staff.map((u) => ({ value: String(u.id), label: u.name })),
         ]}
+        projectOptions={projects.map((item) => ({ value: String(item.id), label: item.name }))}
         onBack={() => setIsAddExpenseView(false)}
         onSubmit={handleCreateClaims}
       />
@@ -451,6 +464,7 @@ export function ExpensesPage({ mode }) {
         tabs={[
           { id: 'claims', label: 'Business Claims' },
           { id: 'advances', label: 'Salary Advances' },
+          { id: 'wastage', label: 'Wastage' },
         ]}
       />
 
@@ -513,11 +527,7 @@ export function ExpensesPage({ mode }) {
                 className="h-9 w-36 text-xs"
                 options={[
                   { value: 'ALL', label: 'All Categories' },
-                  { value: 'Software', label: 'Software' },
-                  { value: 'Office', label: 'Office' },
-                  { value: 'Travel', label: 'Travel' },
-                  { value: 'Subscriptions', label: 'Subscriptions' },
-                  { value: 'Site Materials', label: 'Site Materials' },
+                  ...CATEGORY_OPTIONS.map((name) => ({ value: name, label: name })),
                 ]}
               />,
               <Select
@@ -673,10 +683,11 @@ export function ExpensesPage({ mode }) {
           />
 
           {/* Summary metrics */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <StatCard variant="inline" label="Total Approved Advances" value={formatCurrency(advanceStats.totalApproved)} tone="success" icon={<IndianRupeeIcon className="size-5" />} />
-            <StatCard variant="inline" label="Pending Requests" value={advanceStats.pendingCount} tone="warning" icon={<ClockIcon className="size-5" />} />
-            <StatCard variant="inline" label="Total Requests Submitted" value={advanceStats.totalSubmitted} tone="primary" icon={<CheckCircleIcon className="size-5" />} />
+          {/* phones: an even 2-column grid like the claims tab, the money figure across the top */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            <StatCard variant="inline" label="Approved Amount" value={formatCurrency(advanceStats.totalApproved)} tone="success" icon={<IndianRupeeIcon className="size-5" />} className="col-span-2 lg:col-span-1" />
+            <StatCard variant="inline" label="Pending" value={advanceStats.pendingCount} tone="warning" icon={<ClockIcon className="size-5" />} />
+            <StatCard variant="inline" label="Total Requests" value={advanceStats.totalSubmitted} tone="primary" icon={<CheckCircleIcon className="size-5" />} />
           </div>
 
           <DataToolbar

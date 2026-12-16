@@ -9,12 +9,11 @@ import Button from '../components/ui/Button';
 import { Badge } from '../components/ui/badge';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Pagination from '../components/ui/Pagination';
+import Table from '../components/ui/Table';
 import { usePagination } from '../hooks/usePagination';
 import {
   PlusIcon,
   ArrowLeftIcon,
-  CalendarIcon,
-  CalendarDaysIcon,
   TrashIcon,
   EditIcon,
   BadgeCheckIcon,
@@ -28,7 +27,9 @@ import {
 import DateInput from '../components/ui/DateInput';
 import SelectField from '../components/ui/SelectField';
 import SearchInput from '../components/ui/SearchInput';
+import MobileFilters from '../components/ui/MobileFilters';
 import Input from '../components/ui/Input';
+import HolidayTable from '../components/domain/HolidayTable';
 
 function formatDateDisplay(isoStr) {
   if (!isoStr) return '—';
@@ -65,6 +66,7 @@ export function HolidayListsPage() {
   const [toDate, setToDate] = useState('2027-03-31');
   const [weeklyOffDay, setWeeklyOffDay] = useState('Sunday');
   const [builderHolidays, setBuilderHolidays] = useState([]);
+  const [merged, setMerged] = useState(false); // one list by date, or weekly offs and holidays apart
   const [nameError, setNameError] = useState(false);
   const nameInputRef = useRef(null);
 
@@ -124,19 +126,78 @@ export function HolidayListsPage() {
     });
   }, [builderHolidays, tableSearch]);
 
-  // Client-side pagination for both tables (10 / 25 / 30 rows per page, default 10)
-  const holidayPager = usePagination(filteredTableHolidays);
-  const listPager = usePagination(filteredLists);
+  const byDate = useMemo(
+    () => [...filteredTableHolidays].sort((a, b) => a.date.localeCompare(b.date)),
+    [filteredTableHolidays]
+  );
+  const weeklyRows = byDate.filter((h) => h.type === 'weekly_off');
+  const holidayRows = byDate.filter((h) => h.type !== 'weekly_off');
 
-  // Counts summary
-  const counts = useMemo(() => {
-    const weekly = builderHolidays.filter((h) => h.type === 'weekly_off').length;
-    const national = builderHolidays.filter((h) => h.type === 'national').length;
-    const festival = builderHolidays.filter(
-      (h) => h.type === 'festival' || h.type === 'custom'
-    ).length;
-    return { total: builderHolidays.length, weekly, national, festival };
-  }, [builderHolidays]);
+  // Client-side pagination (10 / 25 / 30 rows per page, default 10)
+  const listPager = usePagination(filteredLists);
+  const listActions = (list) => {
+    const isDefault = list.isDefault;
+    return (
+      <div className="flex items-center justify-end gap-1.5 w-[96px] ml-auto">
+        {/* Slot 1: Set as Active */}
+        {!isDefault ? (
+          <button
+            type="button"
+            onClick={() => handleSetDefault(list.id, list.name)}
+            title="Set as Active"
+            data-tooltip="Set as Active"
+            className="size-7 rounded-md flex items-center justify-center text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
+          >
+            <CheckIcon className="size-4" />
+          </button>
+        ) : (
+          <div
+            title="Current Active Schedule"
+            data-tooltip="Active Schedule"
+            className="size-7 rounded-md flex items-center justify-center text-success shrink-0"
+          >
+            <CheckIcon className="size-4" />
+          </div>
+        )}
+
+        {/* Slot 2: View / Edit Schedule */}
+        <button
+          type="button"
+          onClick={() => handleEditList(list)}
+          title="View Schedule"
+          data-tooltip="View Schedule"
+          className="size-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
+        >
+          <EyeIcon className="size-3.5" />
+        </button>
+
+        {/* Slot 3: Delete Schedule */}
+        <button
+          type="button"
+          onClick={() => setListPendingDelete(list)}
+          title="Delete"
+          data-tooltip="Delete"
+          className="size-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer shrink-0"
+        >
+          <TrashIcon className="size-3.5" />
+        </button>
+      </div>
+    );
+  };
+  // phone list: the schedule's name is the line, its status beside it, the rest opens on a tap
+  const listColumns = [
+    { key: 'name', header: 'Schedule Name' },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (list) => (list.isDefault ? <Badge variant="success">Active</Badge> : <Badge variant="neutral">Inactive</Badge>),
+    },
+    { key: 'period', header: 'Valid Period', render: (list) => `${formatDateDisplay(list.fromDate)} — ${formatDateDisplay(list.toDate)}` },
+    { key: 'days', header: 'Total Days', render: (list) => `${list.totalHolidays || list.holidays?.length || 0} Days` },
+    { key: 'weeklyOffDay', header: 'Weekly Off', render: (list) => list.weeklyOffDay || 'Sunday' },
+    { key: 'actions', header: 'Actions', render: listActions },
+  ];
+
 
   // Open Builder for New List
   const handleOpenBuilder = () => {
@@ -146,6 +207,7 @@ export function HolidayListsPage() {
     setToDate('2027-03-31');
     setWeeklyOffDay('Sunday');
     setBuilderHolidays([]);
+    setMerged(false);
     setCustomDate('');
     setCustomName('');
     setTableSearch('');
@@ -160,6 +222,7 @@ export function HolidayListsPage() {
     setToDate(list.toDate || '2027-03-31');
     setWeeklyOffDay(list.weeklyOffDay || 'Sunday');
     setBuilderHolidays(list.holidays || []);
+    setMerged(Boolean(list.merged));
     setCustomDate('');
     setCustomName('');
     setTableSearch('');
@@ -183,21 +246,7 @@ export function HolidayListsPage() {
       return;
     }
 
-    // Merge without duplicates by date
-    setBuilderHolidays((prev) => {
-      const map = new Map();
-      prev.forEach((h) => map.set(h.date, h));
-      let addedCount = 0;
-      generated.forEach((g) => {
-        if (!map.has(g.date)) {
-          map.set(g.date, g);
-          addedCount++;
-        }
-      });
-      const merged = Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
-      toast.success(`Added ${addedCount} weekly rest days (${weeklyOffDay}) to the schedule.`);
-      return merged;
-    });
+    addRows(generated, `weekly offs (${weeklyOffDay})`);
   };
 
   // Add National Holidays
@@ -213,25 +262,27 @@ export function HolidayListsPage() {
 
     const fixed = holidayService.getFixedIndianHolidays(fromDate, toDate);
     if (fixed.length === 0) {
-      toast.error('No fixed national holidays fall within this date range.');
+      toast.error('No national holidays fall within this date range.');
       return;
     }
 
-    setBuilderHolidays((prev) => {
-      const map = new Map();
-      prev.forEach((h) => map.set(h.date, h));
-      let addedCount = 0;
-      fixed.forEach((f) => {
-        if (!map.has(f.date)) {
-          map.set(f.date, f);
-          addedCount++;
-        }
-      });
-      const merged = Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
-      toast.success(`Added ${addedCount} official national/gazetted holidays.`);
-      return merged;
-    });
+    addRows(fixed, 'national holidays');
   };
+
+  // Adds the rows that are not there yet. A holiday and a weekly off may fall on the same date.
+  const addRows = (rows, what) => {
+    const key = (h) => `${h.date}-${h.type === 'weekly_off'}`;
+    const have = new Set(builderHolidays.map(key));
+    const fresh = rows.filter((row) => !have.has(key(row)));
+    if (fresh.length === 0) {
+      toast.info(`Those ${what} are already in the list.`);
+      return;
+    }
+    setBuilderHolidays((prev) => [...prev, ...fresh]);
+    toast.success(`Added ${fresh.length} ${what}.`);
+  };
+
+  const clearRows = (type) => setBuilderHolidays((prev) => prev.filter((h) => h.type !== type));
 
   // Add single custom holiday
   const handleAddCustomRow = (e) => {
@@ -257,7 +308,7 @@ export function HolidayListsPage() {
     };
 
     setBuilderHolidays((prev) => {
-      const filtered = prev.filter((h) => h.date !== customDate);
+      const filtered = prev.filter((h) => h.date !== customDate || h.type === 'weekly_off');
       const merged = [...filtered, newRow].sort((a, b) => a.date.localeCompare(b.date));
       return merged;
     });
@@ -358,6 +409,7 @@ export function HolidayListsPage() {
           fromDate,
           toDate,
           weeklyOffDay,
+          merged,
           holidays: builderHolidays,
         });
         toast.success(`Holiday Schedule "${formName.trim()}" updated successfully!`);
@@ -367,12 +419,13 @@ export function HolidayListsPage() {
           fromDate,
           toDate,
           weeklyOffDay,
+          merged,
           holidays: builderHolidays,
         });
         toast.success(`Holiday Schedule "${created?.name || formName.trim()}" created with ${created?.totalHolidays ?? builderHolidays.length} holidays!`);
       }
-    } catch {
-      toast.error('Failed to save holiday schedule');
+    } catch (error) {
+      toast.error(error?.message || 'Failed to save holiday schedule');
       return;
     }
 
@@ -422,6 +475,7 @@ export function HolidayListsPage() {
                   setEditingId(null);
                 }}
                 className="size-9 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted border border-border transition-colors cursor-pointer shrink-0"
+                data-page-back
                 title="Back to Holiday Lists"
                 data-tooltip="Back to Holiday Lists"
                 aria-label="Back"
@@ -526,33 +580,8 @@ export function HolidayListsPage() {
               </div>
             </div>
 
-            {/* Row 2: Aligned Generation Actions & Single Holiday Adder */}
-            <div className="pt-3.5 border-t border-border flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3">
-              {/* Auto generator triggers */}
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAddWeeklyOffs}
-                  className="gap-1.5 text-xs font-semibold"
-                >
-                  <CalendarDaysIcon className="size-3.5 text-primary" />
-                  <span>Generate Weekly Offs ({weeklyOffDay}s)</span>
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAddNationalHolidays}
-                  className="gap-1.5 text-xs font-semibold"
-                >
-                  <CalendarIcon className="size-3.5 text-primary" />
-                  <span>Add Fixed National Holidays</span>
-                </Button>
-              </div>
-
+            {/* Row 2: add one holiday of your own */}
+            <div className="pt-3.5 border-t border-border">
               {/* Inline Custom Holiday Adder */}
               <form
                 onSubmit={handleAddCustomRow}
@@ -586,119 +615,85 @@ export function HolidayListsPage() {
             </div>
           </div>
 
-          {/* Card 2: Holidays Table */}
-          <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
-            {/* Table Header Bar */}
-            <div className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-sm font-bold text-foreground">Scheduled Holidays</span>
-                <Badge variant="outline" className="px-2 py-0.5 text-xs font-mono font-bold">
-                  {counts.total} total
-                </Badge>
-                {counts.weekly > 0 && (
-                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0.2 font-medium">
-                    {counts.weekly} weekly offs
-                  </Badge>
-                )}
-                {counts.national > 0 && (
-                  <Badge variant="primary" className="text-[10px] px-1.5 py-0.2 font-medium">
-                    {counts.national} national
-                  </Badge>
-                )}
-                {counts.festival > 0 && (
-                  <Badge variant="outline" className="text-[10px] px-1.5 py-0.2 font-medium">
-                    {counts.festival} custom
-                  </Badge>
-                )}
-              </div>
-
-              {builderHolidays.length > 0 && (
-                <div className="sm:w-60">
-                  <SearchInput
-                    value={tableSearch}
-                    onChange={(e) => setTableSearch(e.target.value)}
-                    placeholder="Filter holidays in table..."
-                  />
-                </div>
-              )}
+          {/* Search, and merge / separate */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="sm:w-72">
+              <SearchInput
+                value={tableSearch}
+                onChange={(e) => setTableSearch(e.target.value)}
+                placeholder="Search holidays..."
+              />
             </div>
-
-            {/* Table or Empty State */}
-            {builderHolidays.length === 0 ? (
-              <div className="p-12 text-center space-y-2">
-                <div className="size-10 rounded-full bg-muted/60 border border-border flex items-center justify-center text-muted-foreground mx-auto mb-2">
-                  <CalendarDaysIcon className="size-5" />
-                </div>
-                <div className="font-semibold text-sm text-foreground">
-                  No holidays added to this schedule yet
-                </div>
-                <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                  Click <strong className="text-foreground">"Generate Weekly Offs"</strong> or <strong className="text-foreground">"Add Fixed National Holidays"</strong> above to instantly populate the list.
-                </p>
-              </div>
-            ) : (
-              <>
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="sticky top-0 bg-card text-muted-foreground font-semibold uppercase tracking-wider text-[11px] border-b border-border z-10 shadow-2xs">
-                    <tr>
-                      <th className="py-2.5 px-4">Date</th>
-                      <th className="py-2.5 px-4">Day</th>
-                      <th className="py-2.5 px-4">Holiday Description</th>
-                      <th className="py-2.5 px-4">Type</th>
-                      <th className="py-2.5 px-4 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60">
-                    {holidayPager.paginatedItems.map((item) => (
-                      <tr key={item.id} className="hover:bg-muted/30 transition-colors">
-                        <td className="py-2.5 px-4 font-mono font-medium text-foreground whitespace-nowrap">
-                          {formatDateDisplay(item.date)}
-                        </td>
-                        <td className="py-2.5 px-4 text-muted-foreground whitespace-nowrap font-medium">
-                          {item.dayOfWeek || '—'}
-                        </td>
-                        <td className="py-2.5 px-4 font-semibold text-foreground">
-                          {item.name}
-                        </td>
-                        <td className="py-2.5 px-4">
-                          <span
-                            className={cn(
-                              'text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider',
-                              item.type === 'weekly_off'
-                                ? 'bg-secondary text-secondary-foreground'
-                                : item.type === 'national'
-                                ? 'bg-primary/10 text-primary'
-                                : 'bg-muted text-muted-foreground'
-                            )}
-                          >
-                            {item.type === 'weekly_off'
-                              ? 'Weekly Off'
-                              : item.type === 'national'
-                              ? 'National'
-                              : 'Festival / Custom'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveBuilderRow(item.id)}
-                            className="p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-                            title="Remove"
-                            data-tooltip="Remove"
-                          >
-                            <TrashIcon className="size-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="px-4 py-3 border-t border-border">
-                  <Pagination {...holidayPager.pagination} />
-                </div>
-              </>
-            )}
+            <Button type="button" variant="outline" size="sm" onClick={() => setMerged((value) => !value)}>
+              {merged ? 'Keep lists separate' : 'Merge into one list'}
+            </Button>
           </div>
+
+          {(() => {
+            const weeklyActions = (
+              <>
+                <Button type="button" variant="outline" size="xs" onClick={handleAddWeeklyOffs}>
+                  Add weekly offs ({weeklyOffDay}s)
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={!builderHolidays.some((h) => h.type === 'weekly_off')}
+                  onClick={() => clearRows('weekly_off')}
+                >
+                  Clear weekly offs
+                </Button>
+              </>
+            );
+            const nationalActions = (
+              <>
+                <Button type="button" variant="outline" size="xs" onClick={handleAddNationalHolidays}>
+                  Add national holidays
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={!builderHolidays.some((h) => h.type === 'national')}
+                  onClick={() => clearRows('national')}
+                >
+                  Clear national
+                </Button>
+              </>
+            );
+            return merged ? (
+              <HolidayTable
+                key="merged"
+                title="All holidays"
+                rows={byDate}
+                showType
+                actions={<>{weeklyActions}{nationalActions}</>}
+                emptyText="Nothing added yet."
+                onRemove={handleRemoveBuilderRow}
+              />
+            ) : (
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+                <HolidayTable
+                  key="weekly"
+                  title="Weekly offs"
+                  rows={weeklyRows}
+                  actions={weeklyActions}
+                  emptyText="No weekly offs added."
+                  onRemove={handleRemoveBuilderRow}
+                />
+                <HolidayTable
+                  key="holidays"
+                  title="Holidays"
+                  rows={holidayRows}
+                  showType
+                  actions={nationalActions}
+                  emptyText="No holidays added. Add the national ones, or your own above."
+                  onRemove={handleRemoveBuilderRow}
+                />
+              </div>
+            );
+          })()}
         </div>
       ) : (
         /* ========================================================================= */
@@ -712,7 +707,7 @@ export function HolidayListsPage() {
                 Holiday Lists
               </h1>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Manage company holiday schedules and official rest days
+                Holidays in the active list are paid days off
               </p>
             </div>
 
@@ -730,10 +725,10 @@ export function HolidayListsPage() {
 
           {/* Single-Line Modern BefUI Filter Toolbar */}
           <div className="py-2">
-            <div className="flex items-center justify-between gap-2.5 overflow-x-auto">
-              <div className="flex items-center gap-2.5 flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2.5 lg:overflow-x-auto">
+              <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 flex-1 min-w-0">
                 {/* Search Bar */}
-                <div className="flex-1 min-w-[260px] max-w-md">
+                <div className="min-w-0 flex-1 lg:min-w-[260px] lg:max-w-md">
                   <SearchInput
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
@@ -741,12 +736,13 @@ export function HolidayListsPage() {
                   />
                 </div>
 
+                <MobileFilters active={statusFilter !== 'ALL' ? 1 : 0}>
                 {/* Status Filter Dropdown */}
                 <div className="relative">
                   <SelectField
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
-                    className="w-auto min-w-[7rem]"
+                    className="w-full lg:w-auto min-w-[7rem]"
                   >
                     <option value="ALL">All Schedules ({holidayLists.length})</option>
                     <option value="ACTIVE">Active Only</option>
@@ -768,7 +764,9 @@ export function HolidayListsPage() {
                     <span>Clear Filter</span>
                   </button>
                 )}
+                </MobileFilters>
               </div>
+
             </div>
           </div>
 
@@ -789,7 +787,9 @@ export function HolidayListsPage() {
             </div>
           ) : (
             <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs">
-              <div className="overflow-x-auto">
+              {/* phones: the shared compact list (tap a schedule for its details) */}
+              <Table className="md:hidden" variant="clean" columns={listColumns} data={listPager.paginatedItems} pagination={false} />
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-border bg-muted/40 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
@@ -856,50 +856,7 @@ export function HolidayListsPage() {
 
                           {/* Action Buttons (Aligned 3-slot column) */}
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-1.5 w-[96px] ml-auto">
-                              {/* Slot 1: Set as Active */}
-                              {!isDefault ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleSetDefault(list.id, list.name)}
-                                  title="Set as Active"
-                                  data-tooltip="Set as Active"
-                                  className="size-7 rounded-md flex items-center justify-center text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
-                                >
-                                  <CheckIcon className="size-4" />
-                                </button>
-                              ) : (
-                                <div
-                                  title="Current Active Schedule"
-                                  data-tooltip="Active Schedule"
-                                  className="size-7 rounded-md flex items-center justify-center text-success shrink-0"
-                                >
-                                  <CheckIcon className="size-4" />
-                                </div>
-                              )}
-
-                              {/* Slot 2: View / Edit Schedule */}
-                              <button
-                                type="button"
-                                onClick={() => handleEditList(list)}
-                                title="View Schedule"
-                                data-tooltip="View Schedule"
-                                className="size-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
-                              >
-                                <EyeIcon className="size-3.5" />
-                              </button>
-
-                              {/* Slot 3: Delete Schedule */}
-                              <button
-                                type="button"
-                                onClick={() => setListPendingDelete(list)}
-                                title="Delete"
-                                data-tooltip="Delete"
-                                className="size-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer shrink-0"
-                              >
-                                <TrashIcon className="size-3.5" />
-                              </button>
-                            </div>
+                            {listActions(list)}
                           </td>
                         </tr>
                       );

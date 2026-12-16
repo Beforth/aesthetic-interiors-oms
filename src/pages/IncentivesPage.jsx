@@ -9,6 +9,7 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
 import Pagination from '../components/ui/Pagination';
+import Table from '../components/ui/Table';
 import { usePagination } from '../hooks/usePagination';
 
 import Card from '../components/ui/Card';
@@ -192,6 +193,40 @@ function PerformanceLeaderboard({ incentives, onView }) {
 
   // Client-side pagination (10 / 25 / 30 rows per page, default 10)
   const pager = usePagination(leaderboard);
+  // phone list: "#rank name" is the line, the rest opens on a tap
+  const phoneColumns = [
+    { key: 'recipientName', header: 'Recipient', render: (entry) => `#${entry.rank} ${entry.recipientName}` },
+    { key: 'role', header: 'Role', render: (entry) => [entry.recipientRole, entry.trade].filter(Boolean).join(' \u00B7 ') || '\u2014' },
+    { key: 'awards', header: 'Awards', render: (entry) => `${entry.bonusCount} award${entry.bonusCount !== 1 ? 's' : ''}` },
+    {
+      key: 'mix',
+      header: 'Status Mix',
+      render: (entry) =>
+        [
+          entry.paidCount > 0 && `${entry.paidCount} Paid`,
+          entry.approvedCount > 0 && `${entry.approvedCount} Approved`,
+          entry.pendingCount > 0 && `${entry.pendingCount} Pending`,
+        ]
+          .filter(Boolean)
+          .join(' \u00B7 ') || '\u2014',
+    },
+    { key: 'totalAmount', header: 'Total Amount', render: (entry) => formatCurrency(entry.totalAmount) },
+    {
+      key: 'actions',
+      header: 'Action',
+      render: (entry) => (
+        <button
+          type="button"
+          onClick={() => onView(entry.records[0])}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+        >
+          <EyeIcon className="size-3.5" />
+          View
+        </button>
+      ),
+    },
+  ];
+
 
   const totalAmount = leaderboard.reduce((s, e) => s + e.totalAmount, 0);
   const totalAwards = leaderboard.reduce((s, e) => s + e.bonusCount, 0);
@@ -236,7 +271,16 @@ function PerformanceLeaderboard({ incentives, onView }) {
           <span className="text-xs font-semibold text-foreground">Performance Leaderboard</span>
           <span className="text-[11px] text-muted-foreground">Ranked by total bonus amount</span>
         </div>
-        <div className="overflow-x-auto">
+        {/* phones: the shared compact list (tap a person for their awards) */}
+        <Table
+          className="md:hidden"
+          variant="clean"
+          keyField="recipientId"
+          columns={phoneColumns}
+          data={pager.paginatedItems.map((entry, i) => ({ ...entry, rank: i + 1 }))}
+          pagination={false}
+        />
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-border text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
@@ -542,6 +586,7 @@ export function IncentivesPage() {
         <div className="flex items-center gap-3">
           <button
             type="button"
+            data-page-back
             onClick={() => setViewMode('list')}
             className="p-2 rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useEscapeToClose } from '../../hooks/useEscape';
 import { Avatar } from '../ui/avatar';
 import { cn } from '../../lib/utils';
 import {
@@ -21,6 +22,7 @@ export function FormMultiAssigneeSelect({
   label = 'Assign',
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  useEscapeToClose(isOpen, () => setIsOpen(false));
   const [search, setSearch] = useState('');
   const ref = useRef(null);
 

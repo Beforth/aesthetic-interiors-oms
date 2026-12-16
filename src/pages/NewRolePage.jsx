@@ -5,6 +5,7 @@ import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Checkbox from '../components/ui/Checkbox';
 import { ArrowLeftIcon, LockIcon } from '../components/ui/icons';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { roleService } from '../services/roleService';
@@ -185,9 +186,10 @@ export default function NewRolePage() {
           permissions: roleFormData.selectedPermissions,
         });
         toast.success(`Role "${label}" successfully registered!`);
+        clearDraft('new-role');
       }
 
-      navigate('/settings/users');
+      navigate('/settings/users?tab=roles');
     } catch (err) {
       toast.error(err.message || 'Failed to save the role');
     } finally {
@@ -213,6 +215,7 @@ export default function NewRolePage() {
       <div>
         <button
           type="button"
+          data-page-back
           onClick={() => navigate('/settings/users')}
           className="group mb-2 inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
@@ -226,6 +229,7 @@ export default function NewRolePage() {
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        {!isEditing && <FormDraft formKey="new-role" data={roleFormData} onRestore={setRoleFormData} />}
         <Card>
           <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-4">
             <Input

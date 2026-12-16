@@ -11,7 +11,7 @@ import { ROLE_LABELS } from '../../config/roles';
  * @param {Array<Object>} props.users - List of candidate users
  * @param {Array<string>} props.value - Selected user IDs
  * @param {function(Array<string>): void} props.onChange
- * @param {string} [props.roleFilter] - Optional filter for specific role (e.g. 'supervisor' or 'worker')
+ * @param {string} [props.roleFilter] - Optional filter for specific role (e.g. 'supervisor' or 'employee')
  * @param {string} [props.placeholder='Select personnel...']
  * @param {string} [props.error]
  * @param {string} [props.helperText]

@@ -34,7 +34,7 @@ export const mockLeaveApplications = [
     id: 'la-102',
     employeeId: 'u4',
     employeeName: 'Suresh Gaikwad',
-    role: 'Site Worker',
+    role: 'Site Employee',
     leaveType: 'Medical Leave',
     startDate: '2026-10-24',
     endDate: '2026-10-24',
@@ -165,12 +165,12 @@ export const mockPayslips = [
     payoutStatus: 'Generated',
     paidOn: 'Pending Month End',
   },
-  // sample payslips for the demo site worker (Suresh Gaikwad), so a worker has something of their own to see
+  // sample payslips for the demo site employee (Suresh Gaikwad), so an employee has something of their own to see
   {
     id: 'ps-2026-09-u4',
     employeeId: 'u4',
     employeeName: 'Suresh Gaikwad',
-    role: 'Site Worker',
+    role: 'Site Employee',
     month: 'September 2026',
     periodStart: '2026-09-01',
     periodEnd: '2026-09-30',
@@ -196,7 +196,7 @@ export const mockPayslips = [
     id: 'ps-2026-10-u4',
     employeeId: 'u4',
     employeeName: 'Suresh Gaikwad',
-    role: 'Site Worker',
+    role: 'Site Employee',
     month: 'October 2026',
     periodStart: '2026-10-01',
     periodEnd: '2026-10-31',

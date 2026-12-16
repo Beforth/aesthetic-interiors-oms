@@ -11,7 +11,7 @@ export const mockProjects = [
     totalCost: 4850000,
     status: 'in progress',
     supervisors: ['u3'], // Vikram Jadhav
-    workers: ['u4'], // Ramesh Shinde
+    employees: ['u4'], // Ramesh Shinde
     stages: [
       {
         id: 's1',
@@ -147,7 +147,7 @@ export const mockProjects = [
     totalCost: 2600000,
     status: 'in progress',
     supervisors: ['u3'], // Vikram Jadhav
-    workers: ['u4'], // Suresh Gaikwad
+    employees: ['u4'], // Suresh Gaikwad
     stages: [
       {
         id: 's201',
@@ -283,7 +283,7 @@ export const mockProjects = [
     totalCost: 6200000,
     status: 'in progress',
     supervisors: ['u3'], // Santosh More
-    workers: ['u4'], // Mahesh Patil
+    employees: ['u4'], // Mahesh Patil
     stages: [
       {
         id: 's301',
@@ -419,7 +419,7 @@ export const mockProjects = [
     totalCost: 1950000,
     status: 'completed',
     supervisors: ['u3'], // Vikram Jadhav
-    workers: ['u4'], // Suresh Gaikwad
+    employees: ['u4'], // Suresh Gaikwad
     stages: [
       {
         id: 's401',
@@ -555,7 +555,7 @@ export const mockProjects = [
     totalCost: 2850000,
     status: 'completed',
     supervisors: ['u3'],
-    workers: ['u4'],
+    employees: ['u4'],
     stages: [
       { id: 's501', order: 1, name: 'Civil & Partitions', startDate: '2024-08-15', endDate: '2024-09-05', status: 'done', agencyName: 'Apex Masonry' },
       { id: 's502', order: 2, name: 'Medical Plumbing & Gases', startDate: '2024-09-06', endDate: '2024-09-25', status: 'done', agencyName: 'AquaFlow Concealed Plumbing' },
@@ -576,7 +576,7 @@ export const mockProjects = [
     totalCost: 3400000,
     status: 'in progress',
     supervisors: ['u3'],
-    workers: ['u4'],
+    employees: ['u4'],
     stages: [
       { id: 's601', order: 1, name: 'Demolition & Debris Clearing', startDate: '2026-09-01', endDate: '2026-09-10', status: 'done', agencyName: 'Internal Site Crew' },
       { id: 's602', order: 2, name: 'Ceiling & Ducting', startDate: '2026-09-11', endDate: '2026-10-05', status: 'done', agencyName: 'Apex False Ceiling' },
@@ -596,7 +596,7 @@ export const mockProjects = [
     totalCost: 6500000,
     status: 'in progress',
     supervisors: ['u3'],
-    workers: ['u4'],
+    employees: ['u4'],
     stages: [
       { id: 's701', order: 1, name: 'Site Preparation & Cleaning', startDate: '2026-08-10', endDate: '2026-08-18', status: 'done', agencyName: 'Internal Site Crew' },
       { id: 's702', order: 2, name: 'False Ceiling & Cove Lighting', startDate: '2026-08-19', endDate: '2026-09-15', status: 'done', agencyName: 'Apex False Ceiling' },
@@ -616,7 +616,7 @@ export const mockProjects = [
     totalCost: 4200000,
     status: 'completed',
     supervisors: ['u3'],
-    workers: ['u4'],
+    employees: ['u4'],
     stages: [
       { id: 's801', order: 1, name: 'Open Office Acoustic Partitions', startDate: '2023-11-05', endDate: '2023-12-10', status: 'done', agencyName: 'Apex False Ceiling' },
       { id: 's802', order: 2, name: 'HVAC & Server Room Cabling', startDate: '2023-12-11', endDate: '2024-01-15', status: 'done', agencyName: 'Current Wave Electricals' },
@@ -636,7 +636,7 @@ export const mockProjects = [
     totalCost: 2200000,
     status: 'completed',
     supervisors: ['u3'],
-    workers: ['u4'],
+    employees: ['u4'],
     stages: [
       { id: 's901', order: 1, name: 'Modular German Kitchen Setup', startDate: '2024-01-10', endDate: '2024-02-15', status: 'done', agencyName: 'Veneer Craft Woodworks' },
       { id: 's902', order: 2, name: 'Quartz Countertops & Gas Piping', startDate: '2024-02-16', endDate: '2024-03-10', status: 'done', agencyName: 'AquaFlow Plumbing' },

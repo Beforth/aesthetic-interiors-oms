@@ -10,6 +10,7 @@ import Button from '../ui/Button';
 import Select from '../ui/Select';
 import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
+import FormDraft, { clearDraft } from './FormDraft';
 
 const today = () => new Date().toISOString().split('T')[0];
 const emptyForm = (projects) => ({
@@ -22,10 +23,10 @@ const emptyForm = (projects) => ({
 });
 
 /**
- * "Create Task" for a site worker: a task for themselves only. There is no assignee choice, because the server
- * only accepts a worker's own id (tasks.createOwn), and only on a project they are on.
+ * "Create Task" for a site employee: a task for themselves only. There is no assignee choice, because the server
+ * only accepts an employee's own id (tasks.createOwn), and only on a project they are on.
  */
-export function WorkerTaskModal({ isOpen, onClose, projects, onCreated }) {
+export function EmployeeTaskModal({ isOpen, onClose, projects, onCreated }) {
   const { currentUser } = useAuth();
   const toast = useToast();
   const [form, setForm] = useState(() => emptyForm(projects));
@@ -73,6 +74,7 @@ export function WorkerTaskModal({ isOpen, onClose, projects, onCreated }) {
         assignedToName: currentUser.name,
         status: 'todo',
       });
+      clearDraft('employee-task');
       toast.success(`Task "${form.title.trim()}" created`);
       window.dispatchEvent(new CustomEvent('task-allocated', { detail: created }));
       onCreated?.(created);
@@ -96,13 +98,18 @@ export function WorkerTaskModal({ isOpen, onClose, projects, onCreated }) {
           <Button type="button" variant="outline" size="sm" onClick={close}>
             Cancel
           </Button>
-          <Button type="submit" form="worker-task-form" variant="primary" size="sm" loading={saving} leadingIcon="plus">
+          <Button type="submit" form="employee-task-form" variant="primary" size="sm" loading={saving} leadingIcon="plus">
             Create Task
           </Button>
         </div>
       }
     >
-      <form id="worker-task-form" onSubmit={submit} noValidate className="space-y-4 text-xs">
+      <form id="employee-task-form" onSubmit={submit} noValidate className="space-y-4 text-xs">
+        <FormDraft
+          formKey="employee-task"
+          data={form}
+          onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))}
+        />
         <div>
           <label className="block text-xs font-medium text-foreground mb-1.5">
             Task Title <span className="text-destructive">*</span>
@@ -181,4 +188,4 @@ export function WorkerTaskModal({ isOpen, onClose, projects, onCreated }) {
   );
 }
 
-export default WorkerTaskModal;
+export default EmployeeTaskModal;

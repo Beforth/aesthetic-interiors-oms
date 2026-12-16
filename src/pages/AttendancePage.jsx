@@ -85,6 +85,51 @@ function currentMonthLabel() {
   return `${MONTH_NAMES[d.getMonth()]}, ${d.getFullYear()}`;
 }
 
+/**
+ * The device's position for a check-in: asks the quick way (Wi-Fi / recent, laptops) and the precise way (GPS, phones)
+ * at once and takes the first answer, giving up after 12 seconds. Rejects with a message to show; never invents a place.
+ */
+function readDeviceLocation() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error('This device cannot share its location, so the check-in was not saved.'));
+      return;
+    }
+    if (!window.isSecureContext) {
+      reject(new Error('Location needs a secure (https) address. Open the app on its https link to check in.'));
+      return;
+    }
+    let finished = false;
+    let failures = 0;
+    const explain = (err) =>
+      err?.code === 1
+        ? 'Location permission is blocked. Allow location for this site in the browser (lock icon in the address bar), then check in again.'
+        : 'Could not get your location, so the check-in was not saved. Turn location on (on Windows also the "Geolocation Service") and try again.';
+    const stop = (fn) => {
+      finished = true;
+      clearTimeout(giveUp);
+      fn();
+    };
+    const ok = (pos) =>
+      !finished &&
+      stop(() =>
+        resolve({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+          accuracy: Math.round(pos.coords.accuracy || 0),
+        })
+      );
+    const fail = (err) => {
+      if (finished) return;
+      failures += 1;
+      if (err?.code === 1 || failures === 2) stop(() => reject(new Error(explain(err))));
+    };
+    const giveUp = setTimeout(() => !finished && stop(() => reject(new Error(explain({ code: 3 })))), 12000);
+    navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: false, timeout: 12000, maximumAge: 10 * 60 * 1000 });
+    navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  });
+}
+
 function localTodayIso() {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');
@@ -195,6 +240,8 @@ export function AttendancePage({ defaultTab }) {
   const [locating, setLocating] = useState(false);
   const [gpsError, setGpsError] = useState('');
   const [distanceToOffice, setDistanceToOffice] = useState(null);
+  // the places I may check in at: the office and my own projects' sites (every site for Owner and Manager)
+  const [myPlaces, setMyPlaces] = useState([]);
   const watchIdRef = useRef(null);
   const attendanceImportInputRef = useRef(null);
 
@@ -235,6 +282,10 @@ export function AttendancePage({ defaultTab }) {
   // Modals state
   const [isOfficeSettingsOpen, setIsOfficeSettingsOpen] = useState(false);
   const [projectsList, setProjectsList] = useState([]);
+  // every saved pin (the office and each project site), so picking a site in Office Settings shows its own pin
+  const [geofenceSites, setGeofenceSites] = useState([]);
+  // "Use Current Location" in Office Settings is waiting for the device's position
+  const [fillingLocation, setFillingLocation] = useState(false);
   const [officeForm, setOfficeForm] = useState({
     name: 'Head Office',
     lat: 19.967048,
@@ -249,7 +300,10 @@ export function AttendancePage({ defaultTab }) {
     date: new Date().toISOString().split('T')[0],
     punchTime: '09:00',
     notes: '',
+    place: '',
   });
+  // Mark for Staff: the chosen person's places (the office and their projects) for the Location dropdown
+  const [staffPlaces, setStaffPlaces] = useState([]);
 
   const [isAddLeaveTypeOpen, setIsAddLeaveTypeOpen] = useState(false);
   const [leaveTypeForm, setLeaveTypeForm] = useState({
@@ -387,6 +441,7 @@ export function AttendancePage({ defaultTab }) {
       date: today,
       punchTime: indianTime,
       notes: '',
+      place: '',
     }));
     setIsMarkStaffModalOpen(true);
   };
@@ -478,10 +533,14 @@ export function AttendancePage({ defaultTab }) {
   };
 
   // Real-time synchronization when attendance requests are submitted or decided
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const loadRequestsRef = useRef(null);
   useEffect(() => {
     const handleRequestsSync = () => {
       loadData();
-      if (activeTab === 'requests') loadRequests(true);
+      // read through refs: this listener is added once, so plain values would stay at their first render
+      if (activeTabRef.current === 'requests' && loadRequestsRef.current) loadRequestsRef.current(true);
     };
     window.addEventListener('osm_attendance_requests_updated', handleRequestsSync);
     window.addEventListener('storage', handleRequestsSync);
@@ -507,13 +566,21 @@ export function AttendancePage({ defaultTab }) {
       setRequestsLoading(false);
     }
   }, [requestsLoading]);
+  loadRequestsRef.current = loadRequests;
 
-  // Lazy-load secondary sub-tab data: load requests ONLY when 'requests' tab is active
+  // Mark for Staff pre-fills the location from the person's pending request, so the requests must be loaded
   useEffect(() => {
-    if (activeTab === 'requests' && !requestsLoaded) {
-      loadRequests();
+    if (isMarkStaffModalOpen) loadRequestsRef.current?.(true);
+  }, [isMarkStaffModalOpen]);
+
+  // Load requests when the 'requests' tab is opened, every time: a request someone sent since (a manager's missed
+  // punch, say) must show without reloading the whole page.
+  useEffect(() => {
+    if (activeTab === 'requests') {
+      loadRequests(true);
     }
-  }, [activeTab, requestsLoaded, loadRequests]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   const [leavesLoading, setLeavesLoading] = useState(false);
   const [leavesLoaded, setLeavesLoaded] = useState(false);
@@ -548,6 +615,35 @@ export function AttendancePage({ defaultTab }) {
     }
   }, [isOfficeSettingsOpen, projectsList.length]);
 
+  useEffect(() => {
+    if (!isOfficeSettingsOpen) return;
+    attendanceService.getGeofenceSites().then((sites) => setGeofenceSites(Array.isArray(sites) ? sites : [])).catch(() => {});
+  }, [isOfficeSettingsOpen]);
+
+  // The project chosen in Office Settings (null when the office itself is being edited) and its saved pin, if any.
+  const selectedProject = projectsList.find((project) => project.name === officeForm.name) || null;
+  const siteForProject = (project) =>
+    project
+      ? geofenceSites.find((site) => site.type === 'site' && (String(site.projectId) === String(project.id) || site.name === project.name))
+      : null;
+
+  // Choosing another place in the dropdown loads that place's own pin, so one site's pin never overwrites another's.
+  const handlePickOfficeOrSite = (name) => {
+    const project = projectsList.find((p) => p.name === name);
+    if (project) {
+      const site = siteForProject(project);
+      setOfficeForm((prev) => ({
+        ...prev,
+        name,
+        lat: site ? site.lat : '',
+        lng: site ? site.lng : '',
+        radiusMeters: site ? site.radiusMeters : 200,
+      }));
+    } else {
+      setOfficeForm((prev) => ({ ...prev, name, lat: officeLocation.lat, lng: officeLocation.lng, radiusMeters: officeLocation.radiusMeters }));
+    }
+  };
+
   // Fetch primary attendance data (Today's punches, Office location, Stats, User directory)
   const loadData = async () => {
     setLoading(true);
@@ -565,8 +661,9 @@ export function AttendancePage({ defaultTab }) {
       const initialRecords = [...(records || []), ...(recent || [])];
       const sanitizedInitial = (initialRecords.length > 0 ? initialRecords : mockTodayAttendance).map((r) => ({
         ...r,
-        site: cleanLocationName(r.site || office?.name || 'Head Office'),
-        punchLocation: cleanLocationName(r.punchLocation || r.site || office?.name || 'Head Office'),
+        // the place the person actually checked in at (an office or a project site); empty when they have not
+        site: cleanLocationName(r.site || ''),
+        punchLocation: cleanLocationName(r.punchLocation || r.site || ''),
       }));
       setAttendanceList(sanitizedInitial);
       if (office) {
@@ -634,6 +731,7 @@ export function AttendancePage({ defaultTab }) {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy: Math.round(pos.coords.accuracy),
+          at: Date.now(),
         };
         setUserLocation(coords);
         setLocating(false);
@@ -665,6 +763,7 @@ export function AttendancePage({ defaultTab }) {
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
             accuracy: Math.round(pos.coords.accuracy),
+            at: Date.now(),
           };
           setUserLocation(coords);
           if (officeLocation.lat && officeLocation.lng) {
@@ -691,6 +790,62 @@ export function AttendancePage({ defaultTab }) {
       }
     };
   }, [officeLocation.lat, officeLocation.lng]);
+
+  useEffect(() => {
+    attendanceService.getMyCheckInPlaces().then((places) => setMyPlaces(Array.isArray(places) ? places : [])).catch(() => {});
+  }, []);
+
+  // The place to show under the Check In button: one whose circle I am inside (nearest first), else the closest of mine.
+  // The server picks the same way, so what this says is what the punch will get.
+  const nearestPlace = useMemo(() => {
+    if (!userLocation) return null;
+    const places = myPlaces.length ? myPlaces : officeLocation.lat ? [{ ...officeLocation }] : [];
+    let best = null;
+    places.forEach((place) => {
+      if (place.lat == null || place.lng == null) return;
+      const dist = calculateDistanceMeters(userLocation.lat, userLocation.lng, Number(place.lat), Number(place.lng));
+      const radius = Number(place.radiusMeters ?? 500);
+      const inside = radius === 0 || dist <= radius;
+      const rank = [inside ? 0 : 1, inside ? dist : dist - radius];
+      if (!best || rank[0] < best.rank[0] || (rank[0] === best.rank[0] && rank[1] < best.rank[1])) {
+        best = { name: place.name, dist, radius, inside, rank };
+      }
+    });
+    return best;
+  }, [userLocation, myPlaces, officeLocation]);
+
+  useEffect(() => {
+    if (!isMarkStaffModalOpen || !staffMarkForm.userId) return;
+    let raw = staffMarkForm.userId;
+    if (typeof raw === 'string' && raw.startsWith('ph-')) raw = parsePlaceholder(raw)?.userId ?? raw;
+    let alive = true;
+    attendanceService
+      .getPlaces(raw)
+      .then((list) => {
+        if (!alive) return;
+        const rows = Array.isArray(list) ? list : [];
+        setStaffPlaces(rows);
+        // what the person wrote in their request for that day, if they sent one; else keep a valid choice
+        const asked = requestsList.find(
+          (req) => String(req.userId) === String(raw) && req.date === staffMarkForm.date && req.status === 'pending' && req.place
+        );
+        setStaffMarkForm((prev) => ({
+          ...prev,
+          place: asked && rows.some((r) => r.id === String(asked.place)) ? String(asked.place) : rows.some((r) => r.id === prev.place) ? prev.place : '',
+        }));
+      })
+      .catch(() => alive && setStaffPlaces([]));
+    return () => {
+      alive = false;
+    };
+  }, [isMarkStaffModalOpen, staffMarkForm.userId, staffMarkForm.date, requestsList]);
+
+  // the pending request of the person chosen in Mark for Staff for that day, to show what they asked for
+  const staffMarkRequest = useMemo(() => {
+    let raw = staffMarkForm.userId;
+    if (typeof raw === 'string' && raw.startsWith('ph-')) raw = parsePlaceholder(raw)?.userId ?? raw;
+    return requestsList.find((req) => String(req.userId) === String(raw) && req.date === staffMarkForm.date && req.status === 'pending') || null;
+  }, [requestsList, staffMarkForm.userId, staffMarkForm.date]);
 
   // Check if current user is clocked in
   const myTodayRecord = useMemo(() => {
@@ -791,33 +946,17 @@ export function AttendancePage({ defaultTab }) {
   const executePunchAction = async (forcedAction) => {
     setPunchLoading(true);
     try {
-      let coords = userLocation;
-
-      if (navigator.geolocation) {
+      // The device's real position, never a stand-in: a check-in records where the person actually is.
+      // A position this page tracked in the last 2 minutes is used at once; otherwise ask the device (up to 12 s).
+      let coords = userLocation?.lat != null && userLocation?.at && Date.now() - userLocation.at < 2 * 60 * 1000 ? userLocation : null;
+      if (!coords) {
         try {
-          const freshPos = await new Promise((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, {
-              enableHighAccuracy: false,
-              timeout: 4000,
-              maximumAge: 300000,
-            });
-          });
-          coords = {
-            lat: Number(freshPos.coords.latitude.toFixed(6)),
-            lng: Number(freshPos.coords.longitude.toFixed(6)),
-            accuracy: Math.round(freshPos.coords.accuracy),
-          };
-          setUserLocation(coords);
-        } catch (e) {}
-      }
-
-      // Seamless fallback: if device GPS is unavailable or blocked, use office location
-      if (!coords || !coords.lat || !coords.lng) {
-        coords = {
-          lat: Number(officeLocation.lat) || 19.967048,
-          lng: Number(officeLocation.lng) || 73.754104,
-          accuracy: 10,
-        };
+          coords = await readDeviceLocation();
+          setUserLocation({ ...coords, at: Date.now() });
+        } catch (err) {
+          toast.error(err.message);
+          return;
+        }
       }
 
       const action = forcedAction || (isCheckedIn ? 'check-out' : 'check-in');
@@ -827,12 +966,15 @@ export function AttendancePage({ defaultTab }) {
         action,
       });
 
-      const dist = updated.distanceMeters ?? 0;
       const formattedTime = formatIndianTime(action === 'check-out' ? updated.checkOutTime : updated.checkInTime);
+      // at a saved office or site: its name; anywhere else (allowed for the owner): just the GPS point
+      const where = updated.site
+        ? `${updated.site}${updated.distanceMeters != null ? ` (${updated.distanceMeters}m away)` : ''}`
+        : `${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`;
       toast.success(
         action === 'check-out'
           ? `Check-out recorded at ${formattedTime} • Shift Completed!`
-          : `Checked In at ${officeLocation.name} (${dist}m away) • Shift Started!`
+          : `Checked In at ${where} • Shift Started!`
       );
       if (updated) {
         setAttendanceList((prev) => {
@@ -862,47 +1004,74 @@ export function AttendancePage({ defaultTab }) {
       toast.error('Geolocation is not supported by this device.');
       return;
     }
-    toast.info('Fetching GPS coordinates...');
-
-    const onPosSuccess = async (pos) => {
-      const lat = Number(pos.coords.latitude.toFixed(6));
-      const lng = Number(pos.coords.longitude.toFixed(6));
-      setOfficeForm((prev) => ({ ...prev, lat, lng }));
-
-      try {
-        const updated = await attendanceService.updateOfficeLocation({
-          ...officeForm,
-          lat,
-          lng,
-        });
-        setOfficeLocation(updated);
-        toast.success(`Office GPS pinned to ${lat}, ${lng} (saved immediately!)`);
-      } catch (e) {
-        toast.error('Failed to save office coordinates');
-      }
+    // Browsers only give the location to pages on https:// (or localhost). Opened at http://192.168.x.x on a phone,
+    // the request fails at once, so say so instead of a vague "could not get a fix".
+    if (!window.isSecureContext) {
+      toast.error('Location needs a secure (https) address. Open the app on its https link, or type the coordinates in.');
+      return;
+    }
+    // Only fills in Latitude and Longitude for the place chosen in the dropdown (the office or a project site);
+    // nothing is saved until Save Settings is pressed, so the location can be checked first.
+    const fill = (lat, lng, accuracy) => {
+      setFillingLocation(false);
+      const la = Number(Number(lat).toFixed(6));
+      const ln = Number(Number(lng).toFixed(6));
+      setOfficeForm((prev) => ({ ...prev, lat: la, lng: ln }));
+      toast.success(
+        `Current location filled in (${la}, ${ln}${accuracy ? `, accurate to about ${Math.round(accuracy)} m` : ''}). Press Save Settings to keep it.`
+      );
     };
 
-    // Try standard accuracy first (faster and works reliably on desktops/laptops)
-    navigator.geolocation.getCurrentPosition(
-      onPosSuccess,
-      (err) => {
-        // Fallback: try with high accuracy
-        navigator.geolocation.getCurrentPosition(
-          onPosSuccess,
-          (err2) => {
-            console.warn('Geolocation fallback:', err2);
-            if (officeLocation.lat && officeLocation.lng) {
-              setOfficeForm((prev) => ({ ...prev, lat: officeLocation.lat, lng: officeLocation.lng }));
-              toast.info(`Could not get GPS fix. Using current office coordinates (${officeLocation.lat}, ${officeLocation.lng}).`);
-            } else {
-              toast.error('Could not get GPS fix. Please verify browser location permission or enter coordinates manually.');
-            }
-          },
-          { enableHighAccuracy: true, timeout: 8000 }
-        );
-      },
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
-    );
+    // This page already follows the device's position (the "Inside / Outside Geofence" line). Use that when it is
+    // recent: asking the browser again while it is already tracking can hang until the time limit.
+    if (userLocation?.lat != null && userLocation?.at && Date.now() - userLocation.at < 2 * 60 * 1000) {
+      fill(userLocation.lat, userLocation.lng, userLocation.accuracy);
+      return;
+    }
+
+    setFillingLocation(true);
+    const onPosSuccess = (pos) => fill(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+
+    const explain = (err) => {
+      if (err?.code === 1) return 'Location permission is blocked. Allow location for this site in the browser (lock icon in the address bar), then try again.';
+      if (err?.code === 2) return 'This device could not find its location. Turn on location (on Windows: Settings > Privacy & security > Location), or type the coordinates in.';
+      return 'This device did not give its location. On a laptop, check that location is on (Windows: Settings > Privacy & security > Location) and that the Windows "Geolocation Service" is not disabled, or type the coordinates in (in Google Maps, right-click the place to copy them).';
+    };
+
+    // Ask the quick way (a recent or Wi-Fi based position, what laptops have) and the precise way (GPS, phones) at the
+    // same time and take whichever answers first. Give up after 12 seconds: a device with location switched off would
+    // otherwise keep the button waiting for half a minute.
+    let finished = false;
+    let failures = 0;
+    let lastError = null;
+    const done = (fn) => (...args) => {
+      if (finished) return;
+      fn(...args);
+    };
+    const succeed = done((pos) => {
+      finished = true;
+      clearTimeout(giveUp);
+      onPosSuccess(pos);
+    });
+    const fail = done((err) => {
+      lastError = err;
+      failures += 1;
+      // a refused permission will not change by waiting; otherwise wait for the other request
+      if (err?.code === 1 || failures === 2) {
+        finished = true;
+        clearTimeout(giveUp);
+        setFillingLocation(false);
+        toast.error(explain(err));
+      }
+    });
+    const giveUp = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      setFillingLocation(false);
+      toast.error(explain(lastError || { code: 3 }));
+    }, 12000);
+    navigator.geolocation.getCurrentPosition(succeed, fail, { enableHighAccuracy: false, timeout: 12000, maximumAge: 10 * 60 * 1000 });
+    navigator.geolocation.getCurrentPosition(succeed, fail, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
   };
 
   const handleOpenOfficeSettings = () => {
@@ -931,31 +1100,47 @@ export function AttendancePage({ defaultTab }) {
       toast.error(nameErr);
       return;
     }
+    if (String(officeForm.lat ?? '').trim() === '' || String(officeForm.lng ?? '').trim() === '') {
+      toast.error('Enter both latitude and longitude (or use "Use current location").');
+      return;
+    }
     const gpsErr = validateGpsCoordinates(officeForm.lat, officeForm.lng);
     if (gpsErr) {
       toast.error(gpsErr);
       return;
     }
-    const radiusErr = validatePositiveNumber(officeForm.radiusMeters, 'Geofence radius', { min: 10, max: 5000 });
-    if (radiusErr) {
-      toast.error(radiusErr);
+    // 0 means people may punch from anywhere; otherwise any fence up to 5000 m (the server's limit)
+    const radius = officeForm.radiusMeters === '' ? 500 : Number(officeForm.radiusMeters);
+    if (!Number.isFinite(radius) || radius < 0 || radius > 5000) {
+      toast.error('Geofence radius must be between 0 and 5000 metres');
       return;
     }
+    const lat = Number(Number(officeForm.lat).toFixed(6));
+    const lng = Number(Number(officeForm.lng).toFixed(6));
 
     try {
-      const payload = {
-        ...officeForm,
-        lat: Number(officeForm.lat) || 0,
-        lng: Number(officeForm.lng) || 0,
-        radiusMeters: officeForm.radiusMeters === '' ? 500 : Number(officeForm.radiusMeters),
-      };
+      if (selectedProject) {
+        // a project site gets its own pin and fence; the office stays where it is
+        const existing = siteForProject(selectedProject);
+        const body = { name: selectedProject.name, lat, lng, radiusMeters: Math.round(radius), projectId: String(selectedProject.id) };
+        const saved = existing
+          ? await attendanceService.updateGeofenceSite(existing.id, body)
+          : await attendanceService.createGeofenceSite(body);
+        setGeofenceSites((prev) => [...prev.filter((site) => site.id !== saved?.id), saved].filter(Boolean));
+        setIsOfficeSettingsOpen(false);
+        toast.success(`Site pin for "${selectedProject.name}" saved (${lat}, ${lng}, ${Math.round(radius)} m)`);
+        loadData();
+        return;
+      }
+      const payload = { ...officeForm, lat, lng, radiusMeters: Math.round(radius) };
       const updated = await attendanceService.updateOfficeLocation(payload);
       setOfficeLocation(updated);
       setIsOfficeSettingsOpen(false);
       toast.success(`Office settings for "${updated.name}" saved successfully`);
       loadData();
     } catch (err) {
-      toast.error('Failed to save office settings');
+      // show what the server said (a name too long, a project not found...) instead of a bare "failed"
+      toast.error(err?.message ? `Could not save: ${err.message}` : 'Failed to save office settings');
     }
   };
 
@@ -977,6 +1162,9 @@ export function AttendancePage({ defaultTab }) {
     }
     if (!staffMarkForm.punchTime || !staffMarkForm.punchTime.trim()) {
       mErrors.punchTime = 'Punch time is required';
+    }
+    if (staffPlaces.length > 0 && !staffMarkForm.place) {
+      mErrors.place = 'Choose where this person worked';
     }
     if (Object.keys(mErrors).length > 0) {
       setStaffMarkErrors(mErrors);
@@ -1006,6 +1194,7 @@ export function AttendancePage({ defaultTab }) {
         punchTime: staffMarkForm.punchTime,
         status: 'present',
         notes: staffMarkForm.notes,
+        place: staffMarkForm.place,
       });
       const markedDate = staffMarkForm.date;
       const punchActionLabel = staffMarkForm.punchType === 'out' ? 'Punch Out' : 'Punch In';
@@ -1416,10 +1605,10 @@ export function AttendancePage({ defaultTab }) {
           <span className="text-xs font-medium text-muted-foreground">
             {locating
               ? 'PWA GPS Locating...'
-              : distanceToOffice !== null
-              ? distanceToOffice <= (officeLocation.radiusMeters || 500)
-                ? `Inside Geofence • ${distanceToOffice}m from ${officeLocation.name}`
-                : `Outside Geofence • ${distanceToOffice > 1000 ? (distanceToOffice / 1000).toFixed(1) + 'km' : distanceToOffice + 'm'} away`
+              : nearestPlace
+              ? nearestPlace.inside
+                ? `Inside Geofence • ${nearestPlace.dist}m from ${nearestPlace.name}`
+                : `Outside Geofence • ${nearestPlace.dist > 1000 ? (nearestPlace.dist / 1000).toFixed(1) + 'km' : nearestPlace.dist + 'm'} from ${nearestPlace.name}`
               : 'PWA GPS Active'}
           </span>
           <button
@@ -1515,7 +1704,7 @@ export function AttendancePage({ defaultTab }) {
                     { value: 'Owner', label: 'Owner' },
                     { value: 'Manager', label: 'Manager' },
                     { value: 'Supervisor', label: 'Supervisor' },
-                    { value: 'Worker', label: 'Worker' },
+                    { value: 'Employee', label: 'Employee' },
                   ]}
                 />
 
@@ -1626,14 +1815,23 @@ export function AttendancePage({ defaultTab }) {
               },
               {
                 key: 'site',
-                header: 'Assigned Office / Site',
+                header: 'Checked In At',
                 render: (r) => (
                   <div>
                     <div className="font-medium text-foreground flex items-center gap-1">
                       <MapPinIcon className="size-3.5 text-primary shrink-0" />
-                      <span>{cleanLocationName(r.site || officeLocation.name)}</span>
+                      <span>
+                        {r.site
+                          ? cleanLocationName(r.site)
+                          : r.coordinates?.lat != null
+                          ? `${Number(r.coordinates.lat).toFixed(5)}, ${Number(r.coordinates.lng).toFixed(5)}`
+                          : '—'}
+                      </span>
                     </div>
-                    {r.distanceMeters !== null && r.distanceMeters !== undefined && (
+                    {r.markedBy && r.markedBy !== 'self' && (
+                      <div className="text-[11px] text-muted-foreground mt-0.5">Marked by {r.markedBy}</div>
+                    )}
+                    {r.site && r.distanceMeters !== null && r.distanceMeters !== undefined && (
                       <div className="text-[11px] text-muted-foreground mt-0.5">
                         Distance: <span className="font-mono text-success font-semibold">{r.distanceMeters}m</span>
                       </div>
@@ -1667,7 +1865,7 @@ export function AttendancePage({ defaultTab }) {
                     <div className="flex flex-col">
                       <div className="flex items-center gap-1 font-medium text-foreground text-[11px]">
                         <MapPinIcon className="size-3 text-success shrink-0" />
-                        <span className="truncate">{cleanLocationName(r.punchLocation || r.site || 'Punch GPS Site')}</span>
+                        <span className="truncate">{r.punchLocation || r.site ? cleanLocationName(r.punchLocation || r.site) : 'No saved site'}</span>
                       </div>
                       <span className="font-mono text-[10px] text-muted-foreground mt-0.5">
                         {r.coordinates.lat.toFixed(4)}° N, {r.coordinates.lng.toFixed(4)}° E
@@ -1676,7 +1874,7 @@ export function AttendancePage({ defaultTab }) {
                   ) : (
                     <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
                       <MapPinIcon className="size-3 shrink-0" />
-                      <span>{cleanLocationName(r.site || officeLocation.name || 'Office Location')}</span>
+                      <span>{r.site ? cleanLocationName(r.site) : '—'}</span>
                     </div>
                   ),
               },
@@ -1902,9 +2100,17 @@ export function AttendancePage({ defaultTab }) {
                 key: 'reason',
                 header: 'Reason',
                 render: (req) => (
-                  <p className="text-foreground text-xs leading-relaxed line-clamp-2 max-w-md" title={req.reason}>
-                    {req.reason}
-                  </p>
+                  <div className="max-w-md">
+                    <p className="text-foreground text-xs leading-relaxed line-clamp-2" title={req.reason}>
+                      {req.reason}
+                    </p>
+                    {req.placeName && (
+                      <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-primary">
+                        <MapPinIcon className="size-3 shrink-0" />
+                        {req.placeName}
+                      </p>
+                    )}
+                  </div>
                 ),
               },
               {
@@ -1913,6 +2119,10 @@ export function AttendancePage({ defaultTab }) {
                 align: 'center',
                 render: (req) => {
                   const status = (req.status || '').toLowerCase();
+                  if (status === 'pending' && req.canDecide === false) {
+                    // your own request: someone else decides it
+                    return <Badge variant="warning"><ClockIcon className="size-3.5" /> Pending</Badge>;
+                  }
                   if (status === 'pending') {
                     return (
                       <div className="inline-flex items-center justify-center gap-2 whitespace-nowrap">
@@ -2029,7 +2239,7 @@ export function AttendancePage({ defaultTab }) {
             </label>
             <SelectField
               value={officeForm.name}
-              onChange={(e) => setOfficeForm({ ...officeForm, name: e.target.value })}
+              onChange={(e) => handlePickOfficeOrSite(e.target.value)}
               className="w-full"
             >
               <option value="Main Office (BeForth Nashik)">Main Office (BeForth Nashik)</option>
@@ -2038,6 +2248,7 @@ export function AttendancePage({ defaultTab }) {
               {projectsList.map((project) => (
                 <option key={project.id} value={project.name}>
                   {project.name} {project.siteAddress ? `(${project.siteAddress})` : ''}
+                  {siteForProject(project) ? ' • location saved' : ''}
                 </option>
               ))}
               {officeForm.name &&
@@ -2250,11 +2461,12 @@ export function AttendancePage({ defaultTab }) {
                 variant="outline"
                 size="sm"
                 onClick={handleUseCurrentLocationForOffice}
+                disabled={fillingLocation}
                 className="gap-1.5 text-xs font-semibold text-primary border-primary/30 hover:bg-primary/10"
-                data-tooltip="Pin office GPS to device location"
+                data-tooltip="Fill in Latitude and Longitude from this device's location"
               >
-                <NavigationIcon className="size-3.5 text-primary" />
-                <span>Use Current Location</span>
+                <NavigationIcon className={cn('size-3.5 text-primary', fillingLocation && 'animate-pulse')} />
+                <span>{fillingLocation ? 'Finding location…' : 'Use Current Location'}</span>
               </Button>
               <Button
                 type="button"
@@ -2381,6 +2593,35 @@ export function AttendancePage({ defaultTab }) {
               error={staffMarkErrors?.punchTime}
               required
             />
+
+            {staffPlaces.length > 0 && (
+              <div className="sm:col-span-2 space-y-1.5">
+                <label className="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  Location
+                </label>
+                <Select
+                  value={staffMarkForm.place}
+                  onChange={(e) => {
+                    setStaffMarkForm((prev) => ({ ...prev, place: e.target.value }));
+                    if (staffMarkErrors.place) setStaffMarkErrors((p) => ({ ...p, place: null }));
+                  }}
+                  error={staffMarkErrors.place}
+                  placeholder="Choose the office or a project..."
+                  options={staffPlaces.map((pl) => ({
+                    value: pl.id,
+                    label: pl.type === 'office' ? `${pl.name} (office)` : pl.name,
+                  }))}
+                />
+                {staffMarkRequest?.placeName ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    Their request for this day says: <span className="font-semibold text-foreground">{staffMarkRequest.placeName}</span>
+                    {staffMarkRequest.reason ? ` — “${staffMarkRequest.reason}”` : ''}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">Only this person's office and projects are listed.</p>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 px-3.5 py-3">
@@ -2585,7 +2826,7 @@ export function AttendancePage({ defaultTab }) {
               <span className="text-[10px] uppercase font-bold text-muted-foreground">Punch Location</span>
               <div className="flex items-center gap-1.5 font-medium text-foreground">
                 <MapPinIcon className="size-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>{cleanLocationName(viewTargetRecord.punchLocation || viewTargetRecord.site || 'Office Location')}</span>
+                <span>{cleanLocationName(viewTargetRecord.punchLocation || viewTargetRecord.site || '') || '—'}</span>
               </div>
               {viewTargetRecord.coordinates && (
                 <p className="font-mono text-[11px] text-muted-foreground">

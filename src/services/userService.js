@@ -84,7 +84,7 @@ function saveLocalUsers(users, notify = true) {
   }
 }
 
-const WRITABLE_FIELDS = ['name', 'email', 'username', 'password', 'phone', 'role', 'title', 'notes', 'birthday', 'status', 'shiftId'];
+const WRITABLE_FIELDS = ['name', 'email', 'username', 'password', 'phone', 'role', 'title', 'notes', 'birthday', 'joinedOn', 'status', 'shiftId'];
 
 /** Only the fields the API accepts. Empty text is kept (it clears a field) except an empty password. */
 function toPayload(data) {
@@ -98,7 +98,7 @@ function toPayload(data) {
       return;
     }
     if (value === undefined || value === null) return;
-    if (field === 'password' && value === '') return;
+    if ((field === 'password' || field === 'joinedOn') && value === '') return;
     payload[field] = value;
   });
   return payload;
@@ -188,7 +188,7 @@ const baseUserService = {
         username: userData.username || userData.email.split('@')[0],
         password: userData.password || (userData.birthday || userData.birthdate ? formatDobToPassword(userData.birthday || userData.birthdate) : 'demo123'),
         phone: userData.phone || '',
-        role: userData.role || 'worker',
+        role: userData.role || 'employee',
         title: userData.title || 'Staff Member',
         notes: userData.notes || '',
         birthday: userData.birthday || userData.birthdate || '',

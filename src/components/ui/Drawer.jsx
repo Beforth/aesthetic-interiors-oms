@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import IconButton from './IconButton';
+import { useTabVisible } from '../../context/TabVisibleContext';
+import { useBackToClose } from '../../hooks/useBackToClose';
 
 /**
  * Slide-over drawer for contextual details and mobile menus.
@@ -14,7 +16,7 @@ import IconButton from './IconButton';
  * @param {string} [props.subtitle]
  * @param {React.ReactNode} [props.badge]
  * @param {'right'|'left'} [props.placement='right']
- * @param {'sm'|'md'|'lg'|'half'} [props.size='md']
+ * @param {'sm'|'md'|'lg'|'half'|'wide'} [props.size='md']
  * @param {React.ReactNode} props.children
  * @param {React.ReactNode} [props.footer]
  */
@@ -31,14 +33,19 @@ export function Drawer({
   className = '',
   bodyClassName = '',
 }) {
+  // in a background tab of the tabbed layout the drawer waits, open, until its tab is shown again
+  const visible = useTabVisible();
+  const shown = isOpen && visible;
+  useBackToClose(shown, onClose);
+
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (!e.defaultPrevented && e.key === 'Escape' && isOpen) {
+      if (!e.defaultPrevented && e.key === 'Escape' && shown) {
         onClose();
       }
     };
 
-    if (isOpen) {
+    if (shown) {
       document.body.style.overflow = 'hidden';
       window.addEventListener('keydown', handleKeyDown);
     }
@@ -47,15 +54,16 @@ export function Drawer({
       document.body.style.overflow = '';
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [shown, onClose]);
 
-  if (!isOpen) return null;
+  if (!shown) return null;
 
   const sizeClasses = {
     sm: 'max-w-xs',
     md: 'max-w-md',
     lg: 'max-w-xl',
     half: 'sm:w-[50vw] sm:min-w-[28rem] sm:max-w-[44rem]',
+    wide: 'sm:w-[64vw] sm:min-w-[34rem] sm:max-w-[60rem]',
   };
 
   const isRight = placement === 'right';
@@ -110,7 +118,7 @@ export function Drawer({
 
           {/* Footer */}
           {footer && (
-            <div className="flex shrink-0 items-center justify-end gap-2.5 px-5 py-3 border-t border-border bg-muted/40">
+            <div className="flex shrink-0 flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-border bg-muted/40 [&>*]:w-full sm:[&>*]:w-auto [&>*]:min-h-12 sm:[&>*]:min-h-0">
               {footer}
             </div>
           )}

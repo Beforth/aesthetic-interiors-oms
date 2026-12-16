@@ -184,7 +184,7 @@ const RAW_PAYROLL_ROWS = [
     name: 'Suresh Gaikwad',
     employeeCode: 'EMP-104',
     department: 'Site Execution',
-    designation: 'Site Worker',
+    designation: 'Site Employee',
     gross: 33000,
     pf: 1800,
     esic: 158,
@@ -302,34 +302,6 @@ export function shiftRosterRowsFromDaily(rows) {
   return Array.from(roster.values());
 }
 
-export const reportLateEarlyRows = [
-  { id: 'late-101', name: 'Neha Kulkarni', lateMinutes: 45, earlyMinutes: 30, overtimeHours: 2.5 },
-  { id: 'late-102', name: 'Vikram Jadhav', lateMinutes: 75, earlyMinutes: 0, overtimeHours: 4 },
-  { id: 'late-103', name: 'Suresh Gaikwad', lateMinutes: 30, earlyMinutes: 45, overtimeHours: 6.5 },
-  { id: 'late-104', name: 'Mohan Lal', lateMinutes: 15, earlyMinutes: 0, overtimeHours: 3 },
-  { id: 'late-105', name: 'Priya Sharma', lateMinutes: 60, earlyMinutes: 15, overtimeHours: 1.5 },
-];
-
-/** Derives the same three columns from a live attendance-summary response. */
-export function lateEarlyRowsFromSummary(rows) {
-  return (Array.isArray(rows) ? rows : [])
-    .map((row) => {
-      if (!row) return null;
-      const late = Number(row.late) || 0;
-      const halfDays = Number(row.halfDay) || 0;
-      const overtime = Number(row.overtime) || 0;
-      if (!late && !halfDays && !overtime) return null;
-      return {
-        id: row.userId || row.employeeCode,
-        name: row.name || row.employeeName || row.employeeCode,
-        lateMinutes: Math.round(late * 15),
-        earlyMinutes: Math.round(halfDays * 60),
-        overtimeHours: overtime,
-      };
-    })
-    .filter(Boolean);
-}
-
 const LOCAL_REPORT_ROWS = {
   'leave-balance': reportLeaveBalanceRows,
   'salary-advances': reportSalaryAdvanceRows,
@@ -338,7 +310,6 @@ const LOCAL_REPORT_ROWS = {
   'desig-cost': reportDesignationCostRows,
   'pf-esic': reportContributionRows,
   'shift-roster': reportShiftRosterRows,
-  'late-early-overtime': reportLateEarlyRows,
 };
 
 export function getLocalReportRows(reportId) {

@@ -12,7 +12,7 @@ export const navigationItems = [
     path: '/dashboard',
     icon: 'dashboard',
     permissions: ['tasks.updateOwn', 'attendance.markOwn', 'tasks.viewAll'],
-    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.WORKER],
+    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.EMPLOYEE],
     bottomNavPriority: 1,
   },
   {
@@ -30,7 +30,7 @@ export const navigationItems = [
     path: '/projects',
     icon: 'projects',
     permissions: ['projects.viewAll', 'projects.viewAssigned', 'projects.viewOwn'],
-    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.WORKER, ROLES.CLIENT],
+    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.EMPLOYEE, ROLES.CLIENT],
     bottomNavPriority: 2,
   },
   {
@@ -65,8 +65,20 @@ export const navigationItems = [
     path: '/daily-reports',
     icon: 'daily-reports',
     permissions: ['dsr.submit', 'dsr.viewAll', 'feedback.submit'],
-    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.WORKER, ROLES.CLIENT],
+    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.EMPLOYEE, ROLES.CLIENT],
     bottomNavPriority: 5,
+  },
+  {
+    // a client's own page: pick a project, see what has been spent on it
+    id: 'client-expenses',
+    label: 'Expenses',
+    path: '/project-expenses',
+    icon: 'receipt',
+    permission: 'payments.client.viewOwn',
+    // staff see money under Payments and Expenses, so this client page stays out of their sidebar
+    hiddenWith: ['payments.client.manage', 'payments.labour.manage'],
+    roles: [ROLES.CLIENT],
+    bottomNavPriority: 4,
   },
   {
     id: 'payments',
@@ -99,7 +111,7 @@ export const navigationItems = [
     path: '/expenses/claims',
     icon: 'receipt',
     permissions: ['payments.labour.manage', 'expenses.requestOwn'],
-    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.WORKER],
+    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.EMPLOYEE],
     items: [
       {
         label: 'Business Claims',
@@ -109,6 +121,10 @@ export const navigationItems = [
         label: 'Salary Advances',
         path: '/expenses/advances',
       },
+      {
+        label: 'Wastage',
+        path: '/expenses/wastage',
+      },
     ],
   },
   {
@@ -117,7 +133,7 @@ export const navigationItems = [
     path: '/incentives',
     icon: 'incentives',
     permissions: ['payments.labour.manage', 'tasks.viewAll', 'attendance.markOwn'],
-    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.WORKER],
+    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.EMPLOYEE],
   },
   {
     id: 'leave',
@@ -125,7 +141,7 @@ export const navigationItems = [
     path: '/leave/requests',
     icon: 'leave',
     permissions: ['leave.apply', 'leave.approve', 'attendance.viewBoard'],
-    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.WORKER],
+    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.EMPLOYEE],
     items: [
       {
         label: 'Requests',
@@ -134,7 +150,7 @@ export const navigationItems = [
       {
         label: 'Type',
         path: '/leave/types',
-        permission: 'leave.approve', // a worker's Leave tab shows only requests
+        permission: 'leave.approve', // an employee's Leave tab shows only requests
       },
       {
         label: 'Holiday List',
@@ -149,7 +165,7 @@ export const navigationItems = [
     path: '/payroll',
     icon: 'leave-payslips',
     permissions: ['payslips.viewOwn', 'leave.approve'],
-    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.WORKER],
+    roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.EMPLOYEE],
     bottomNavPriority: 5,
   },
   {
@@ -206,6 +222,7 @@ export function getNavigationForUser(hasPermission) {
   if (typeof hasPermission !== 'function') return [];
   return navigationItems
     .filter((item) => {
+      if (item.hiddenWith && item.hiddenWith.some((p) => hasPermission(p))) return false;
       if (item.permission) {
         return hasPermission(item.permission);
       }
@@ -222,7 +239,7 @@ export function getNavigationForUser(hasPermission) {
       if (!item.items) return item;
       // sub-items may carry their own permission (for example Leave > Type is only for people who approve leave)
       const visible = item.items.filter((sub) => !sub.permission || hasPermission(sub.permission));
-      // a menu with a single page left is just a link to it (a worker's Leave tab is only requests)
+      // a menu with a single page left is just a link to it (an employee's Leave tab is only requests)
       return visible.length > 1 ? { ...item, items: visible } : { ...item, items: undefined };
     });
 }
@@ -232,12 +249,12 @@ export function getNavigationForUser(hasPermission) {
  * @param {function(string): boolean} hasPermission
  * @returns {Array}
  */
-export function getBottomNavForUser(hasPermission) {
+export function getBottomNavForUser(hasPermission, limit = 5) {
   const allowed = getNavigationForUser(hasPermission);
   return allowed
     .filter((item) => item.bottomNavPriority !== undefined)
     .sort((a, b) => a.bottomNavPriority - b.bottomNavPriority)
-    .slice(0, 5);
+    .slice(0, limit);
 }
 
 /**

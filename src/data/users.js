@@ -7,7 +7,7 @@ import { ROLES } from '../config/roles';
  * 1. Rohit Kumar    | Owner (Admin)   | password: admin123
  * 2. Neha Kulkarni   | Manager         | password: demo123 (Birthday: Oct 24)
  * 3. Vikram Jadhav   | Site Supervisor | password: demo123 (Birthday: Oct 15)
- * 4. Suresh Gaikwad  | Site Worker     | password: demo123 (Birthday: Oct 28)
+ * 4. Suresh Gaikwad  | Site Employee     | password: demo123 (Birthday: Oct 28)
  * 5. Amit Joshi      | Client          | password: demo123 (Birthday: Oct 03)
  */
 export const mockUsers = [
@@ -59,7 +59,7 @@ export const mockUsers = [
   {
     id: 'u4',
     name: 'Suresh Gaikwad',
-    role: ROLES.WORKER,
+    role: ROLES.EMPLOYEE,
     email: 'suresh@aesthetic.demo',
     username: 'suresh',
     password: 'demo123',
@@ -67,7 +67,7 @@ export const mockUsers = [
     status: 'active',
     joinedOn: '2024-03-01',
     birthday: '1994-10-28',
-    title: 'Site Worker',
+    title: 'Site Employee',
     notes: 'lead site craftsman & artisan',
     assignedProjects: ['P1', 'P2', 'P3', 'P4'],
   },

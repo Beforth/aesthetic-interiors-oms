@@ -32,6 +32,11 @@
     --success: #059669;
     --warning: #d97706;
     --info: #2563eb;
+    /* chart series, fixed order (checked for colour-blind separation): agency, vendor, labour, other */
+    --chart-1: #257de0;
+    --chart-2: #f47230;
+    --chart-3: #00b894;
+    --chart-4: #f2a600;
     --radius: 8px;
     /* motion timings used by BefUI's sliding highlight */
     --dur-fast: 0.15s;
@@ -67,6 +72,10 @@
     --success: #10b981;
     --warning: #f59e0b;
     --info: #60a5fa;
+    --chart-1: #338ced;
+    --chart-2: #e76624;
+    --chart-3: #00a888;
+    --chart-4: #d28e05;
     --radius: 8px;
     --primary-bright: #3b82f6;
     --primary-light: #60a5fa;
@@ -139,6 +148,58 @@
   /* A faint blue and sky glow behind every screen. */
   .app-wash {
     background-image: var(--wash, none);
+  }
+
+  /* A faint line drawing of a living room on the Home and sign-in pages: hanging lights from the top edge, the room along the bottom.
+     It sits on the scrolling page area itself, so it stays in view and never scrolls away; cards draw on top of it.
+     --room-h is the room's height (the Home page keeps that much space free under the icons), --room-lift raises it
+     above the bottom menu bar on phones and tablets, --lamp-h / --lamp-x size and place the lights. */
+  .room-backdrop {
+    --room-h: min(clamp(180px, 32vh, 330px), 26.25vw); /* never wider than the screen */
+    --room-lift: 0px;
+    --room-art: url('./assets/room-wide.svg');
+    --room-floor: 0.0952; /* where the floor line sits, as a share of --room-h */
+    --room-left: none;
+    --room-right: none;
+    --lamp-h: 84px; /* short on the inside pages, so the lights fit above the first cards */
+    --lamp-x: 50%;
+    background-image: url('./assets/room-lamps.svg'), var(--room-art), var(--room-left), var(--room-right), linear-gradient(#a9c4f5, #a9c4f5);
+    background-repeat: no-repeat;
+    background-size: auto var(--lamp-h), auto var(--room-h), auto var(--room-h), auto var(--room-h), 100% 1.5px;
+    background-position: var(--lamp-x) top, center bottom var(--room-lift), left 3% bottom var(--room-lift), right 3% bottom var(--room-lift),
+      left 0 bottom calc(var(--room-lift) + var(--room-h) * var(--room-floor));
+  }
+  /* wide screens: a bookshelf on the left and a mirror over a sideboard on the right fill the empty sides */
+  @media (min-width: 1536px) {
+    .room-backdrop { --room-left: url('./assets/room-left.svg'); --room-right: url('./assets/room-right.svg'); }
+  }
+  @media (max-width: 1023px) {
+    .room-backdrop { --room-lift: calc(4rem + env(safe-area-inset-bottom)); }
+  }
+  /* phone: a closer view of the sofa corner, so it is big enough to see; the lights hang at the top right */
+  @media (max-width: 639px) {
+    .room-backdrop {
+      --room-h: clamp(140px, 22vh, 190px);
+      --room-art: url('./assets/room-sketch-phone.svg');
+      --room-floor: 0.0725;
+      --lamp-h: 64px;
+      --lamp-x: 94%;
+    }
+  }
+  /* Home on a laptop or tablet: the room gives way on short screens so every app icon still fits above it */
+  @media (min-width: 640px) {
+    .room-backdrop.room-home { --room-h: min(clamp(140px, calc(100dvh - 560px), 330px), 26.25vw); }
+    /* Home and sign-in have open space at the top, so the lights hang lower there */
+    .room-backdrop.room-home, .room-backdrop.room-panel { --lamp-h: clamp(80px, 14vh, 130px); }
+  }
+  /* the sign-in page: on the right half (the whole screen on a phone), no side pieces, no bottom bar */
+  .room-backdrop.room-panel { --room-lift: 0px; --room-h: min(26vh, 240px, 26vw); --room-left: none; --room-right: none; }
+  @media (min-width: 1024px) {
+    /* gives way on short screens so the sign-in card does not cover it */
+    .room-backdrop.room-panel { --room-h: min(clamp(110px, calc(100dvh - 600px), 240px), 12.6vw); }
+  }
+  @media (max-width: 639px) {
+    .room-backdrop.room-panel { --room-h: clamp(120px, 20vh, 170px); }
   }
 
   .soft-card {
@@ -227,9 +288,47 @@
   }
 }
 
+/* Monthly register: only its A4 landscape copy is printed (MonthlyRegister.jsx puts it beside the app) */
+.print-register {
+  display: none;
+}
+
 @media print {
   body * {
     visibility: hidden !important;
+  }
+  body:has(> .print-register) > *:not(.print-register) {
+    display: none !important;
+  }
+  html:has(.print-register),
+  html:has(.print-register) body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+  .print-register {
+    /* paper is always light, also when the app is in dark mode */
+    --card: #ffffff;
+    --foreground: #0f172a;
+    --muted: #e2e8f0;
+    --muted-foreground: #475569;
+    --border: #cbd5e1;
+    --warning: #b45309;
+    --success: #047857;
+    --destructive: #be123c;
+    --primary: #2563eb;
+    display: block;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .print-register, .print-register * {
+    visibility: visible !important;
+  }
+  .print-register-page {
+    break-inside: avoid;
+  }
+  .print-register-page + .print-register-page {
+    break-before: page;
   }
   .print-payslip, .print-payslip * {
     visibility: visible !important;
@@ -322,3 +421,47 @@ input[type='number']::-webkit-inner-spin-button {
 @keyframes login-room-in { from { opacity: 0; transform: rotateY(-55deg) scale(.8); } to { opacity: 1; transform: none; } }
 .login-room-in { animation: login-room-in 650ms cubic-bezier(0.22, 1, 0.36, 1) both; transform-style: preserve-3d; }
 @media (prefers-reduced-motion: reduce) { .login-room-in { animation: none; } }
+
+
+/* ---------- Friendly on phones and tablets ----------
+   Bigger controls and text below 1024px, so a finger hits the right thing and nothing is too small to read.
+   Laptops keep today's compact look. */
+@media (max-width: 1023px) {
+  :root { --control-h: 2.875rem; }
+  /* 16px stops phones zooming into a field, and is easy to read */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea { font-size: 16px !important; }
+  select { height: 2.875rem; }
+  /* no text smaller than 12px on a phone */
+  .text-\[8px\], .text-\[9px\], .text-\[10px\] { font-size: 12px !important; }
+  .text-\[11px\] { font-size: 12.5px !important; }
+  .text-xs { font-size: 13px !important; }
+  .text-\[13px\] { font-size: 14px !important; }
+  /* a quick press feedback, since phones have no hover */
+  button:active, a:active, [role='button']:active { filter: brightness(0.96); }
+  button, a, [role='button'] { touch-action: manipulation; }
+}
+
+/* Text size the person picks (Account menu): Large and Extra large make everything bigger */
+html[data-text-size='large'] body { zoom: 1.1; }
+html[data-text-size='xlarge'] body { zoom: 1.22; }
+
+
+/* Toolbar filters on phones and tablets: a tidy two-column grid, each filter as wide as its column
+   (the fixed laptop widths like w-52 are ignored), never a sideways scroll. See DataToolbar. */
+@media (max-width: 1023px) {
+  .toolbar-filters { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; width: 100%; }
+  /* folded away until the Filters button is tapped */
+  .toolbar-filters.is-closed { display: none !important; }
+  /* the open panel: one light box with even spacing, so the filters read as one group */
+  .toolbar-filters:not(.is-closed) {
+    padding: 0.75rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--card);
+    gap: 0.625rem 0.5rem; align-items: end;
+  }
+  .toolbar-filters > div:only-child { display: contents; }
+  /* a single filter stays beside the search: a fair share of the row, never a fixed laptop width */
+  .toolbar-single { display: flex; flex: 0 1 45%; min-width: 0; max-width: 13rem; }
+  .toolbar-single > *, .toolbar-single > div:only-child > * { width: 100% !important; min-width: 0; }
+  .toolbar-single:has(> button:only-child) { flex: 0 0 auto; }
+  .toolbar-single > button:only-child { width: auto !important; }
+  .toolbar-filters > *, .toolbar-filters > div:only-child > * { width: 100% !important; min-width: 0; }
+}

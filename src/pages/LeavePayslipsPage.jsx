@@ -12,6 +12,7 @@ import { mockLeaveBalances, mockLeaveApplications, mockPayslips } from '../data/
 import PageHeader from '../components/ui/PageHeader';
 import Tabs from '../components/ui/Tabs';
 import Card from '../components/ui/Card';
+import Table from '../components/ui/Table';
 import Button from '../components/ui/Button';
 import Avatar from '../components/ui/Avatar';
 import StatusBadge from '../components/ui/StatusBadge';
@@ -23,6 +24,7 @@ import { CalendarDaysIcon, ClockIcon, CheckCircleIcon, ReceiptIcon } from '../co
 import DateInput from '../components/ui/DateInput';
 import SelectField from '../components/ui/SelectField';
 import Textarea from '../components/ui/Textarea';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
 
 const LEAVE_BALANCE_URL = '/reports/leave-balance/';
 const PAYMENT_SHEET_URL = '/reports/payment-sheet/';
@@ -176,6 +178,88 @@ export function LeavePayslipsPage() {
 
   const applicationsPager = usePagination(applications);
   const payslipsPager = usePagination(payslips);
+  const applicationActions = (app) =>
+    isAdminOrManager && app.status === 'pending' ? (
+      <div className="inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => handleUpdateStatus(app.id, 'approved')}
+          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+        >
+          Approve ✓
+        </button>
+        <button
+          type="button"
+          onClick={() => handleUpdateStatus(app.id, 'rejected')}
+          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+        >
+          Reject ✕
+        </button>
+      </div>
+    ) : (
+      <span className="text-[11px] text-text-muted">
+        {app.approvedBy ? `By ${app.approvedBy}` : 'Processed'}
+      </span>
+    );
+  const payslipActions = (ps) => (
+    <div className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => setSelectedPayslip(ps)}
+        className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors cursor-pointer"
+      >
+        View Slip →
+      </button>
+      <button
+        type="button"
+        onClick={() => handleDownloadPayslipPdf(ps)}
+        className="p-1 rounded text-text-muted hover:text-text-main hover:bg-slate-100 transition-colors cursor-pointer"
+        title="Download PDF"
+      >
+        <Icon name="download" size={14} />
+      </button>
+    </div>
+  );
+  const payslipStatus = (ps) => (
+    <span
+      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+        ps.payoutStatus === 'Paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
+      }`}
+    >
+      {ps.payoutStatus}
+    </span>
+  );
+  // phone lists: the person's name is the line, the status beside it, the rest opens on a tap
+  const applicationColumns = [
+    { key: 'employeeName', header: 'Applicant' },
+    { key: 'status', header: 'Status', render: (app) => <StatusBadge status={app.status} size="sm" /> },
+    { key: 'role', header: 'Role' },
+    { key: 'leaveType', header: 'Leave Category' },
+    { key: 'dates', header: 'Dates', render: (app) => `${formatDate(app.startDate)} → ${formatDate(app.endDate)}` },
+    {
+      key: 'days',
+      header: 'Duration',
+      render: (app) => {
+        const days = app.daysCount ?? app.durationDays ?? 0;
+        return `${days} day${days > 1 ? 's' : ''}`;
+      },
+    },
+    { key: 'reason', header: 'Reason' },
+    { key: 'appliedOn', header: 'Applied' },
+    { key: 'actions', header: 'Actions', render: applicationActions },
+  ];
+  const payslipColumns = [
+    { key: 'employeeName', header: 'Employee' },
+    { key: 'status', header: 'Status', render: payslipStatus },
+    { key: 'month', header: 'Salary Month' },
+    { key: 'worked', header: 'Days Worked', render: (ps) => `${ps.presentDays} / ${ps.workingDays}` },
+    { key: 'leaves', header: 'Leaves', render: (ps) => `${ps.paidLeaves} Paid Leave • ${ps.unpaidLeaves} LWP` },
+    { key: 'grossSalary', header: 'Gross Earnings', render: (ps) => formatCurrency(ps.grossSalary) },
+    { key: 'totalDeductions', header: 'Deductions', render: (ps) => `-${formatCurrency(ps.totalDeductions)}` },
+    { key: 'netPayable', header: 'Net Take-Home', render: (ps) => formatCurrency(ps.netPayable) },
+    { key: 'actions', header: 'Actions', render: payslipActions },
+  ];
+
 
   // Submit Leave Application (FR-HR-01)
   const handleApplyLeave = async (e) => {
@@ -214,6 +298,7 @@ export function LeavePayslipsPage() {
         lwpDays: 0,
         reason: applyForm.reason,
       });
+      clearDraft('payslip-leave');
       toast.success(`Leave application for ${diffDays} day(s) submitted for manager approval`);
       setIsApplyModalOpen(false);
       setApplyForm({
@@ -400,7 +485,9 @@ export function LeavePayslipsPage() {
             </p>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-border/80">
+          {/* phones: the shared compact list (tap a leave application for its details) */}
+          <Table className="md:hidden" variant="clean" columns={applicationColumns} data={applicationsPager.paginatedItems} pagination={false} />
+          <div className="hidden overflow-x-auto rounded-xl border border-border/80 md:block">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-border/80 uppercase font-semibold text-[10px] text-text-muted tracking-wider">
                 <tr>
@@ -445,28 +532,7 @@ export function LeavePayslipsPage() {
                       <StatusBadge status={app.status} size="sm" />
                     </td>
                     <td className="p-3 text-right">
-                      {isAdminOrManager && app.status === 'pending' ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateStatus(app.id, 'approved')}
-                            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
-                          >
-                            Approve ✓
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateStatus(app.id, 'rejected')}
-                            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
-                          >
-                            Reject ✕
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-text-muted">
-                          {app.approvedBy ? `By ${app.approvedBy}` : 'Processed'}
-                        </span>
-                      )}
+                      {applicationActions(app)}
                     </td>
                   </tr>
                 ))}
@@ -558,7 +624,9 @@ export function LeavePayslipsPage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-border/80">
+          {/* phones: the shared compact list (tap a payslip for its details) */}
+          <Table className="md:hidden" variant="clean" columns={payslipColumns} data={payslipsPager.paginatedItems} pagination={false} />
+          <div className="hidden overflow-x-auto rounded-xl border border-border/80 md:block">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-border/80 uppercase font-semibold text-[10px] text-text-muted tracking-wider">
                 <tr>
@@ -614,23 +682,7 @@ export function LeavePayslipsPage() {
                       </span>
                     </td>
                     <td className="p-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPayslip(ps)}
-                          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors cursor-pointer"
-                        >
-                          View Slip →
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadPayslipPdf(ps)}
-                          className="p-1 rounded text-text-muted hover:text-text-main hover:bg-slate-100 transition-colors cursor-pointer"
-                          title="Download PDF"
-                        >
-                          <Icon name="download" size={14} />
-                        </button>
-                      </div>
+                      {payslipActions(ps)}
                     </td>
                   </tr>
                 ))}
@@ -648,6 +700,11 @@ export function LeavePayslipsPage() {
         title="Apply for Employee Leave"
       >
         <form onSubmit={handleApplyLeave} className="space-y-4 text-xs">
+          <FormDraft
+            formKey="payslip-leave"
+            data={applyForm}
+            onRestore={(saved) => setApplyForm((prev) => ({ ...prev, ...saved }))}
+          />
           <div className="space-y-1">
             <label className="block text-[11px] font-bold text-text-muted uppercase">Leave Type</label>
             <SelectField

@@ -28,6 +28,8 @@ import DateInput from '../components/ui/DateInput';
 import MoneyInput from '../components/ui/MoneyInput';
 import SelectField from '../components/ui/SelectField';
 import SearchInput from '../components/ui/SearchInput';
+import MobileFilters from '../components/ui/MobileFilters';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
 
 export function ClientsPage() {
   const navigate = useNavigate();
@@ -61,6 +63,7 @@ export function ClientsPage() {
     name: '',
     phone: '',
     email: '',
+    birthday: '',
     address: '',
     notes: '',
     type: 'new',
@@ -96,6 +99,20 @@ export function ClientsPage() {
   useEffect(() => {
     fetchClientsAndProjects();
   }, [currentUser]);
+
+  // Everyone who already has a login, so the form can say when an email is taken before saving
+  const [existingLogins, setExistingLogins] = useState([]);
+  useEffect(() => {
+    if (!isModalOpen || !canManageUsers) return;
+    let active = true;
+    userService
+      .listUsers()
+      .then((rows) => active && setExistingLogins(Array.isArray(rows) ? rows : []))
+      .catch(() => active && setExistingLogins([]));
+    return () => {
+      active = false;
+    };
+  }, [isModalOpen, canManageUsers]);
 
   // Listen to client updates across app
   useEffect(() => {
@@ -302,6 +319,7 @@ export function ClientsPage() {
       name: '',
       phone: '',
       email: '',
+      birthday: '',
       address: '',
       notes: '',
       type: 'new',
@@ -313,6 +331,7 @@ export function ClientsPage() {
       targetDate: '',
       loginEnabled: false,
       loginPassword: '',
+      linkUserId: null,
     });
     setFormErrors({});
     setIsModalOpen(true);
@@ -326,6 +345,7 @@ export function ClientsPage() {
       name: client.name,
       phone: client.phone || '',
       email: client.email || '',
+      birthday: client.birthday || '',
       address: client.address || '',
       notes: client.notes || '',
       type: clientType,
@@ -337,13 +357,22 @@ export function ClientsPage() {
       targetDate: '',
       loginEnabled: false,
       loginPassword: '',
+      linkUserId: null,
     });
     setFormErrors({});
     setIsModalOpen(true);
   };
 
   // A new login is wanted when the switch is on and this client has none yet
-  const wantsNewLogin = canManageUsers && formData.loginEnabled && !editingClient?.userId;
+  const wantsLogin = canManageUsers && formData.loginEnabled && !editingClient?.userId;
+  // The login that already uses this email, if any: a second login cannot be made with it
+  const typedEmail = (formData.email || '').trim().toLowerCase();
+  const emailOwner =
+    wantsLogin && typedEmail
+      ? existingLogins.find((u) => String(u.email || '').trim().toLowerCase() === typedEmail) || null
+      : null;
+  const linkingExisting = Boolean(wantsLogin && emailOwner && String(formData.linkUserId) === String(emailOwner.id));
+  const wantsNewLogin = wantsLogin && !linkingExisting;
 
   const validate = () => {
     const errs = {};
@@ -356,7 +385,9 @@ export function ClientsPage() {
     const emailErr = validateEmail(formData.email, { required: false, fieldLabel: 'Email address' });
     if (emailErr) errs.email = emailErr;
 
-    if (wantsNewLogin) {
+    if (wantsNewLogin && emailOwner) {
+      errs.email = `This email already has a login (${emailOwner.name || emailOwner.email}). Use a different email, or link this record to that login below.`;
+    } else if (wantsNewLogin) {
       if (!formData.email.trim()) errs.email = 'The login is made with the client\'s email, so enter it';
       const passwordErr = validatePassword(formData.loginPassword, { minLength: 8, required: true });
       if (passwordErr) errs.loginPassword = passwordErr;
@@ -385,6 +416,7 @@ export function ClientsPage() {
         name: formData.name,
         phone: formData.phone,
         email: formData.email,
+        birthday: formData.birthday,
         address: formData.address,
         notes: formData.notes,
         type,
@@ -411,14 +443,26 @@ export function ClientsPage() {
         }
       };
 
+      /** Links the record to the login that already uses this email (the same person on two records). */
+      const linkLogin = async (client) => {
+        try {
+          await clientService.updateClient(client.id, { userId: emailOwner.id });
+          return true;
+        } catch (linkErr) {
+          toast.error(`Client saved, but it could not be linked to that login: ${linkErr?.errors?.userId?.[0] || linkErr?.message || 'Please try again'}`);
+          return false;
+        }
+      };
+      const giveLogin = (client) => (linkingExisting ? linkLogin(client) : wantsNewLogin ? createLogin(client) : null);
+
       if (editingClient) {
         await clientService.updateClient(editingClient.id, clientPayload);
-        const loggedIn = wantsNewLogin ? await createLogin(editingClient) : null;
+        const loggedIn = await giveLogin(editingClient);
         if (loggedIn) toast.success(`Client ${formData.name} updated and can now sign in`);
         else if (loggedIn === null) toast.success(`Client ${formData.name} updated successfully`);
       } else {
         const createdClient = await clientService.createClient(clientPayload);
-        const loggedIn = wantsNewLogin ? await createLogin(createdClient) : null;
+        const loggedIn = await giveLogin(createdClient);
 
         // Project Linking / Creation
         if (formData.projectOption === 'link' && formData.existingProjectId) {
@@ -451,6 +495,7 @@ export function ClientsPage() {
           }
         }
 
+        clearDraft('new-client');
         if (loggedIn) toast.success(`Client ${formData.name} created and can now sign in`);
         else if (loggedIn === null) toast.success(`Client ${formData.name} created successfully`);
       }
@@ -682,10 +727,10 @@ export function ClientsPage() {
 
       {/* Modern BefUI Filter Toolbar: Search, Client Type Dropdown, Sort, Onboarding, Rows in a Single Row */}
       <div className="py-2">
-        <div className="flex items-center justify-between gap-2.5 overflow-x-auto">
-          <div className="flex items-center gap-2.5 flex-1 min-w-0">
+        <div className="flex items-center justify-between gap-2.5 lg:overflow-x-auto">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 flex-1 min-w-0">
             {/* Search bar: searches name, phone, address, email, notes */}
-            <div className="flex-1 min-w-[200px] max-w-sm">
+            <div className="min-w-0 flex-1 lg:min-w-[200px] lg:max-w-sm">
               <SearchInput
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -693,11 +738,19 @@ export function ClientsPage() {
               />
             </div>
 
+            <MobileFilters
+              active={
+                (typeFilter !== 'ALL' ? 1 : 0) +
+                (sortBy !== 'date_desc' ? 1 : 0) +
+                (dateFilter !== 'ALL' ? 1 : 0)
+              }
+            >
+
             {/* Client Type Dropdown (Replaces separate All/New/Existing tab buttons) */}
             <SelectField
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="w-auto min-w-[7rem]"
+              className="col-span-2 w-auto min-w-[7rem] lg:col-auto"
               title="Filter by client type"
             >
               <option value="ALL">All Clients ({counts.total})</option>
@@ -706,14 +759,14 @@ export function ClientsPage() {
             </SelectField>
 
             {/* Sorting Filter */}
-            <div className="flex items-center gap-1.5 text-xs">
+            <div className="flex min-w-0 flex-col gap-1 text-xs lg:flex-row lg:items-center lg:gap-1.5">
               <span className="text-muted-foreground font-medium flex items-center gap-1 shrink-0">
-                <Icon name="arrow-up-down" size={13} /> Sort:
+                <Icon name="arrow-up-down" size={13} /> Sort<span className="hidden lg:inline">:</span>
               </span>
               <SelectField
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
-                className="w-auto min-w-[7rem]"
+                className="h-10 min-w-0 w-full lg:h-9 lg:w-auto lg:min-w-[7rem] lg:flex-none"
               >
                 <option value="date_desc">Newest Registered</option>
                 <option value="date_asc">Oldest Registered</option>
@@ -723,14 +776,14 @@ export function ClientsPage() {
             </div>
 
             {/* Onboarding Date Filter */}
-            <div className="flex items-center gap-1.5 text-xs">
+            <div className="flex min-w-0 flex-col gap-1 text-xs lg:flex-row lg:items-center lg:gap-1.5">
               <span className="text-muted-foreground font-medium flex items-center gap-1 shrink-0">
-                <Icon name="calendar" size={13} /> Onboarding:
+                <Icon name="calendar" size={13} /> Onboarding<span className="hidden lg:inline">:</span>
               </span>
               <SelectField
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
-                className="w-auto min-w-[7rem]"
+                className="h-10 min-w-0 w-full lg:h-9 lg:w-auto lg:min-w-[7rem] lg:flex-none"
               >
                 <option value="ALL">All Time</option>
                 <option value="THIS_MONTH">This Month</option>
@@ -742,38 +795,39 @@ export function ClientsPage() {
 
             {/* Custom Date Inputs if CUSTOM selected */}
             {dateFilter === 'CUSTOM' && (
-              <div className="flex items-center gap-1.5 text-xs">
+              <div className="col-span-2 flex items-center gap-1.5 text-xs">
                 <DateInput
-                 
+
                   value={customFromDate}
                   onChange={(e) => setCustomFromDate(e.target.value)}
-                  className="w-auto min-w-[9.5rem]"
+                  className="min-w-0 flex-1 lg:w-auto lg:min-w-[9.5rem] lg:flex-none"
                   title="From Date"
                 />
                 <span className="text-muted-foreground">to</span>
                 <DateInput
-                 
+
                   value={customToDate}
                   onChange={(e) => setCustomToDate(e.target.value)}
-                  className="w-auto min-w-[9.5rem]"
+                  className="min-w-0 flex-1 lg:w-auto lg:min-w-[9.5rem] lg:flex-none"
                   title="To Date"
                 />
               </div>
             )}
-          </div>
 
-          {/* Clear Filters button - visible only when filters are active */}
-          {hasActiveFilters && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleResetFilters}
-              leadingIcon="x"
-              className="h-9 text-xs font-medium hover:bg-destructive/10 hover:text-destructive hover:border-destructive/40 transition-colors shrink-0"
-            >
-              Clear
-            </Button>
-          )}
+            {/* Clear Filters button - visible only when filters are active; pushed to the row's right end on a laptop */}
+            {hasActiveFilters && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleResetFilters}
+                leadingIcon="x"
+                className="col-span-2 h-9 text-xs font-medium hover:bg-destructive/10 hover:text-destructive hover:border-destructive/40 transition-colors shrink-0 lg:col-auto lg:ml-auto"
+              >
+                Clear
+              </Button>
+            )}
+            </MobileFilters>
+          </div>
         </div>
       </div>
 
@@ -824,6 +878,13 @@ export function ClientsPage() {
         }
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {!editingClient && (
+            <FormDraft
+              formKey="new-client"
+              data={formData}
+              onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
+            />
+          )}
           <Input
             label="Client Full Name"
             required
@@ -870,6 +931,16 @@ export function ClientsPage() {
             />
           </div>
 
+          <Input
+            label="Birth Date"
+            leadingIcon="cake"
+            type="date"
+            max={new Date().toLocaleDateString('en-CA')}
+            value={formData.birthday}
+            onChange={(e) => setFormData({ ...formData, birthday: e.target.value })}
+            placeholder=" "
+          />
+
           <Select
             label="Client Status / Type"
             value={formData.type}
@@ -914,7 +985,31 @@ export function ClientsPage() {
                     checked={Boolean(formData.loginEnabled)}
                     onChange={(checked) => setFormData({ ...formData, loginEnabled: checked })}
                   />
-                  {formData.loginEnabled && (
+                  {formData.loginEnabled && emailOwner && (
+                    <div className={`rounded-lg border px-3 py-2.5 text-xs ${linkingExisting ? 'border-primary/30 bg-brand-50 text-foreground' : 'border-destructive/30 bg-destructive/5 text-foreground'}`}>
+                      {linkingExisting ? (
+                        <p>
+                          This record will share <span className="font-semibold">{emailOwner.name || emailOwner.email}</span>'s login and password. They will see the projects of both records.
+                          {' '}
+                          <button type="button" className="cursor-pointer font-medium text-primary hover:underline" onClick={() => setFormData({ ...formData, linkUserId: null })}>
+                            Undo
+                          </button>
+                        </p>
+                      ) : (
+                        <>
+                          <p>
+                            <span className="font-semibold">{formData.email.trim()}</span> already has a login, used by{' '}
+                            <span className="font-semibold">{emailOwner.name || 'another person'}</span>. One email can have only one login.
+                          </p>
+                          <p className="mt-1 text-muted-foreground">If this is a different person, enter their own email above. If it is the same person, link this record to that login.</p>
+                          <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => { setFormData({ ...formData, linkUserId: emailOwner.id }); setFormErrors((prev) => ({ ...prev, email: '' })); }}>
+                            Same person: link to that login
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {formData.loginEnabled && !linkingExisting && (
                     <Input
                       label="Password for the client"
                       required
@@ -951,7 +1046,7 @@ export function ClientsPage() {
                       : 'border-border bg-card text-muted-foreground hover:bg-muted'
                   )}
                 >
-                  No Project
+                  Only Add Client
                 </button>
                 <button
                   type="button"

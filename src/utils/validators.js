@@ -32,11 +32,6 @@ export function validatePhone(phone, { required = true, fieldLabel = 'Phone numb
     return `${fieldLabel} cannot exceed 10 digits`;
   }
 
-  // Indian mobile numbers typically start with 6, 7, 8, or 9
-  if (!/^[6-9]\d{9}$/.test(digits)) {
-    return `${fieldLabel} must start with 6, 7, 8, or 9 (e.g. 9845012345)`;
-  }
-
   return null;
 }
 

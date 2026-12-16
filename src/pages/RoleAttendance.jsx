@@ -1,18 +1,17 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext';
 import AttendancePage from './AttendancePage';
-import WorkerAttendancePage from './WorkerAttendancePage';
+import EmployeeAttendancePage from './EmployeeAttendancePage';
 
 /**
- * The route's Attendance page. Chooses by what the person may do (permissions, never role names): someone who can
- * only punch their own attendance gets the worker view (own records and requests). Everyone else keeps the
- * existing page exactly as it is.
+ * The route's Attendance page. Only the Owner (admin) sees everyone's attendance: who is in, out or on leave, all
+ * records and all requests. Every other role (manager, supervisor, employee) gets their own view: their own day,
+ * records and requests, nobody else's.
  */
 export function RoleAttendance(props) {
-  const { hasPermission } = useAuth();
-  const isWorkerView =
-    hasPermission('attendance.markOwn') && !hasPermission('attendance.viewBoard') && !hasPermission('attendance.correct');
-  return isWorkerView ? <WorkerAttendancePage /> : <AttendancePage {...props} />;
+  const { currentUser } = useAuth();
+  const isOwner = ['owner', 'admin'].includes(String(currentUser?.role || '').toLowerCase());
+  return isOwner ? <AttendancePage {...props} /> : <EmployeeAttendancePage />;
 }
 
 export default RoleAttendance;

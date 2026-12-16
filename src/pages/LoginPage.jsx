@@ -9,6 +9,7 @@ import Checkbox from '../components/ui/Checkbox';
 import Spinner from '../components/ui/Spinner';
 import { validateEmail } from '../utils/validators';
 import Input from '../components/ui/Input';
+import { InstallAppButton } from '../components/common/InstallApp';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -26,7 +27,7 @@ export function LoginPage() {
   // If already authenticated, redirect appropriately
   useEffect(() => {
     if (isAuthenticated) {
-      navigate('/dashboard', { replace: true });
+      navigate('/', { replace: true });
     }
   }, [isAuthenticated, navigate]);
 
@@ -104,7 +105,7 @@ export function LoginPage() {
 
         <div className="relative flex items-center gap-2.5">
           <span className="grid size-10 place-items-center rounded-xl bg-white/15 ring-1 ring-white/25">
-            <Icon name="brush" size={20} className="text-primary-foreground" />
+            <Icon name="paintbrush" size={20} className="text-primary-foreground" />
           </span>
           <div className="leading-tight">
             <div className="text-sm font-semibold">Aesthetic Interiors</div>
@@ -132,14 +133,20 @@ export function LoginPage() {
       </aside>
 
       {/* Sign-in side */}
-      <main className="relative flex min-h-screen items-center justify-center overflow-hidden p-4 sm:p-8">
-        <div className="pointer-events-none absolute inset-0 opacity-[0.5]" aria-hidden="true" style={{ backgroundImage: 'radial-gradient(rgb(37 99 235 / .14) 1px, transparent 1px)', backgroundSize: '22px 22px', maskImage: 'radial-gradient(ellipse at 50% 50%, #000 20%, transparent 70%)', WebkitMaskImage: 'radial-gradient(ellipse at 50% 50%, #000 20%, transparent 70%)' }} />
-        <div className="login-drift-a pointer-events-none absolute -right-20 -top-20 size-80 rounded-full bg-primary/15 blur-3xl" aria-hidden="true" />
-        <div className="login-drift-b pointer-events-none absolute -bottom-24 -left-16 size-72 rounded-full bg-sky-300/25 blur-3xl" aria-hidden="true" />
-        <div className="relative w-full max-w-[400px]">
+      <main className="relative flex min-h-screen flex-col overflow-hidden bg-gradient-to-br from-background via-background to-brand-50/70">
+        {/* blueprint backdrop: fine grid, faint floor plan and soft blue glows */}
+        <div className="pointer-events-none absolute inset-0" aria-hidden="true" style={{ backgroundImage: 'linear-gradient(rgb(37 99 235 / .06) 1px, transparent 1px), linear-gradient(90deg, rgb(37 99 235 / .06) 1px, transparent 1px)', backgroundSize: '32px 32px', maskImage: 'radial-gradient(ellipse at 50% 45%, #000 25%, transparent 80%)', WebkitMaskImage: 'radial-gradient(ellipse at 50% 45%, #000 25%, transparent 80%)' }} />
+        {/* the same living-room drawing as inside the app (index.css → .room-backdrop), along the bottom */}
+        <div className="room-backdrop room-panel pointer-events-none fixed inset-y-0 right-0 w-full lg:w-[calc(100%/2.05)]" aria-hidden="true" />
+        <FloorPlanSketch className="pointer-events-none absolute -left-24 -top-16 w-[26rem] rotate-180 text-primary/[0.08]" />
+        <div className="login-drift-a pointer-events-none absolute -right-20 -top-20 size-96 rounded-full bg-primary/15 blur-3xl" aria-hidden="true" />
+        <div className="login-drift-b pointer-events-none absolute -bottom-24 -left-16 size-80 rounded-full bg-sky-300/30 blur-3xl" aria-hidden="true" />
+
+        <div className="relative z-10 flex flex-1 items-center justify-center p-4 sm:p-8">
+        <div className="relative w-full max-w-[420px]">
           <div className="mb-6 flex items-center gap-2.5 lg:hidden">
             <span className="surface-brand grid size-10 place-items-center rounded-xl text-primary-foreground shadow-sm">
-              <Icon name="brush" size={20} className="text-primary-foreground" />
+              <Icon name="paintbrush" size={20} className="text-primary-foreground" />
             </span>
             <div className="leading-tight">
               <div className="text-sm font-semibold text-foreground">Aesthetic Interiors</div>
@@ -147,12 +154,19 @@ export function LoginPage() {
             </div>
           </div>
 
+          {/* soft blue halo behind the card */}
+          <div className="login-glow pointer-events-none absolute -inset-6 rounded-[2rem] bg-gradient-to-br from-primary/20 via-sky-300/15 to-transparent blur-2xl" aria-hidden="true" />
           <div className="soft-card login-rise relative overflow-hidden rounded-2xl border border-border bg-card/95 p-7 shadow-[0_30px_60px_-30px_rgb(37_99_235/0.35)] backdrop-blur sm:p-8">
             <div className="mb-6">
-              <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-semibold text-primary">
-                <Icon name="sparkles" size={12} />
-                {greeting}
-              </span>
+              <div className="mb-4 flex items-center justify-between">
+                <span className="surface-brand grid size-11 place-items-center rounded-xl text-primary-foreground shadow-[0_10px_20px_-8px_rgb(37_99_235/0.6)]">
+                  <Icon name="paintbrush" size={20} />
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-semibold text-primary ring-1 ring-primary/10">
+                  <Icon name="sparkles" size={12} />
+                  {greeting}
+                </span>
+              </div>
               <h1 className="text-2xl font-semibold tracking-tight text-foreground">Welcome back</h1>
               <p className="mt-1 text-xs text-muted-foreground">
                 Sign in to your studio workspace: projects, sites and team in one place.
@@ -210,6 +224,13 @@ export function LoginPage() {
                   onChange={(e) => setRememberMe(e.target.checked)}
                   disabled={loading}
                 />
+                <button
+                  type="button"
+                  onClick={() => toast.info('Ask your studio admin to reset your password.')}
+                  className="cursor-pointer text-xs font-medium text-primary transition-colors hover:text-brand-700 hover:underline"
+                >
+                  Forgot password?
+                </button>
               </div>
 
               <button
@@ -231,10 +252,37 @@ export function LoginPage() {
               </button>
             </form>
 
+            <InstallAppButton className="mt-3 h-10 w-full rounded-xl" />
+
           </div>
+
         </div>
+        </div>
+
       </main>
     </div>
+  );
+}
+
+/** A faint architect's floor plan, drawn in currentColor, used as a backdrop on the sign-in side. */
+function FloorPlanSketch({ className }) {
+  return (
+    <svg viewBox="0 -30 400 330" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className={className} aria-hidden="true">
+      <rect x="10" y="10" width="380" height="280" strokeWidth="4" />
+      <path d="M170 10v110M170 160v130M10 150h100M140 150h30M170 190h120M330 190h60M290 10v90M290 130v60" strokeWidth="3" />
+      <path d="M110 150a30 30 0 0 1 30 -30M290 100a30 30 0 0 1 30 30M170 120a40 40 0 0 1 40 40" strokeDasharray="4 4" />
+      <rect x="30" y="30" width="110" height="80" rx="6" />
+      <rect x="40" y="40" width="40" height="60" rx="4" />
+      <rect x="190" y="30" width="80" height="50" rx="4" />
+      <circle cx="230" cy="130" r="22" />
+      <path d="M200 220h70v50h-70zM205 225h25v40" />
+      <rect x="310" y="30" width="60" height="40" rx="4" />
+      <path d="M30 180h60v90H30zM30 200h60" />
+      <path d="M310 220h60v50h-60z" />
+      <circle cx="340" cy="245" r="10" />
+      <path d="M10 -6v-8M390 -6v-8M10 -10h380" strokeWidth="1" />
+      <text x="200" y="-16" fontSize="10" textAnchor="middle" fill="currentColor" stroke="none">12.4 m</text>
+    </svg>
   );
 }
 

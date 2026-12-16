@@ -29,6 +29,7 @@ import PayslipsPage from '../pages/PayslipsPage';
 import IncentivesPage from '../pages/IncentivesPage';
 import ExpensesPage from '../pages/ExpensesPage';
 import MyExpensesPage from '../pages/MyExpensesPage';
+import WastagePage from '../pages/WastagePage';
 import MyPayslipsPage from '../pages/MyPayslipsPage';
 import ReportsPage from '../pages/ReportsPage';
 import ApprovalsPage from '../pages/ApprovalsPage';
@@ -38,6 +39,9 @@ import ComponentsShowcasePage from '../pages/ComponentsShowcasePage';
 import PlaceholderPage from '../pages/PlaceholderPage';
 import WebsiteLeadsPage from '../pages/WebsiteLeadsPage';
 import ClientProjectPage from '../pages/ClientProjectPage';
+import ClientExpensesPage from '../pages/ClientExpensesPage';
+import AppHomePage from '../pages/AppHomePage';
+import { usesHomeScreen } from '../config/appMode';
 import SharedProjectPage from '../pages/SharedProjectPage';
 
 /**
@@ -71,31 +75,20 @@ function PayrollRoute() {
   return hasPermission('leave.approve') ? <PayslipsPage /> : <MyPayslipsPage />;
 }
 
-export function AppRoutes() {
-  const { hasPermission } = useAuth();
+/**
+ * Every screen inside the app shell. Used twice: as the children of the shell route (the normal layout shows the one
+ * matching the address), and by ShellRoutes, which the tabbed layout uses to show each open tab at its own address.
+ */
+function useShellChildren() {
+  const { hasPermission, currentUser } = useAuth();
 
   // Root redirect destination depending on permissions. A "client" sees their own projects but not all of
   // them; the Owner holds every permission, so it must not be mistaken for one.
   const isClientOnly = hasPermission('projects.viewOwn') && !hasPermission('projects.viewAll');
-  const defaultDestination = isClientOnly ? '/projects' : '/dashboard';
+  const defaultDestination = usesHomeScreen(currentUser) ? '/home' : isClientOnly ? '/projects' : '/dashboard';
 
   return (
-    <Routes>
-      {/* Public Routes */}
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/admin/login" element={<LoginPage />} />
-      {/* A project update a client opens from the private link staff send them: no login */}
-      <Route path="/share/:token" element={<SharedProjectPage />} />
-
-      {/* Protected AppShell Routes */}
-      <Route
-        path="/"
-        element={
-          <ProtectedRoute>
-            <AppShell />
-          </ProtectedRoute>
-        }
-      >
+    <>
         <Route index element={<Navigate to={defaultDestination} replace />} />
 
         {/* 1. Dashboard (Staff roles) */}
@@ -122,6 +115,19 @@ export function AppRoutes() {
           element={
             <RoleRoute permissions={['clients.view', 'projects.viewOwn']}>
               <ClientDetailPage />
+            </RoleRoute>
+          }
+        />
+
+        {/* The phone-style home screen (app icons) for roles that use it */}
+        <Route path="home" element={usesHomeScreen(currentUser) ? <AppHomePage /> : <Navigate to={defaultDestination} replace />} />
+
+        {/* A client's expenses, project by project */}
+        <Route
+          path="project-expenses"
+          element={
+            <RoleRoute permission="payments.client.viewOwn">
+              <ClientExpensesPage />
             </RoleRoute>
           }
         />
@@ -162,7 +168,7 @@ export function AppRoutes() {
           }
         />
 
-        {/* 5. Attendance (Admin, Manager, Supervisor, Worker) */}
+        {/* 5. Attendance (Admin, Manager, Supervisor, Employee) */}
         <Route
           path="attendance"
           element={
@@ -172,7 +178,7 @@ export function AppRoutes() {
           }
         />
 
-        {/* 6. Tasks (Admin, Manager, Supervisor, Worker) */}
+        {/* 6. Tasks (Admin, Manager, Supervisor, Employee) */}
         <Route
           path="tasks"
           element={
@@ -283,6 +289,14 @@ export function AppRoutes() {
             </RoleRoute>
           }
         />
+        <Route
+          path="expenses/wastage"
+          element={
+            <RoleRoute permissions={['payments.labour.manage', 'expenses.requestOwn']}>
+              <WastagePage />
+            </RoleRoute>
+          }
+        />
         <Route path="finance/expenses" element={<Navigate to="/expenses/claims" replace />} />
 
         {/* Payslips Route */}
@@ -381,6 +395,37 @@ export function AppRoutes() {
 
         {/* 13. Design System Showcase */}
         <Route path="components" element={<ComponentsShowcasePage />} />
+    </>
+  );
+}
+
+/** The screens of the shell at a given address: one open tab of the tabbed layout. */
+export function ShellRoutes({ location }) {
+  const children = useShellChildren();
+  return <Routes location={location}>{children}</Routes>;
+}
+
+export function AppRoutes() {
+  const shellChildren = useShellChildren();
+
+  return (
+    <Routes>
+      {/* Public Routes */}
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/admin/login" element={<LoginPage />} />
+      {/* A project update a client opens from the private link staff send them: no login */}
+      <Route path="/share/:token" element={<SharedProjectPage />} />
+
+      {/* Protected AppShell Routes */}
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <AppShell tabRoutes={ShellRoutes} />
+          </ProtectedRoute>
+        }
+      >
+        {shellChildren}
       </Route>
 
       {/* Fallback */}

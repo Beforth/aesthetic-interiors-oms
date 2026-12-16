@@ -3,6 +3,7 @@ import { stageService } from './stageService';
 import { apiClient, USER_KEY } from './apiClient';
 import { mockProjects } from '../data/projects';
 import { withBackend } from './serviceMode';
+import { applyStageChange } from '../utils/stagePayments';
 
 const STORAGE_KEY = 'osm_projects_v2';
 const DELETED_KEY = 'osm_deleted_projects_v2';
@@ -111,10 +112,10 @@ const mockProjectService = {
         );
       }
 
-      // 3. Site worker: sees only assigned projects
-      if (currentUser.role === ROLES.WORKER) {
+      // 3. Site employee: sees only assigned projects
+      if (currentUser.role === ROLES.EMPLOYEE) {
         return projects.filter((p) =>
-          (p.workers || []).includes(currentUser.id)
+          (p.employees || []).includes(currentUser.id)
         );
       }
 
@@ -171,7 +172,7 @@ const mockProjectService = {
           endDate: stageEnd.toISOString().split('T')[0],
           status: 'not started',
           agencyId: null,
-          agencyName: tmpl.defaultAgencyTrade ? `${tmpl.defaultAgencyTrade} Agency` : 'Unallocated',
+          agencyName: 'Unallocated',
         };
       });
 
@@ -188,12 +189,14 @@ const mockProjectService = {
         clientName: projectData.clientName || 'Client',
         clientEmail: projectData.clientEmail || '',
         siteAddress: projectData.siteAddress || '',
+        clientContact: projectData.clientContact || '',
+        contacts: projectData.contacts || [],
         startDate: projectData.startDate || '2026-10-20',
         targetDate: projectData.endDate || projectData.targetDate || runningDate.toISOString().split('T')[0],
         totalCost: Number(projectData.totalCost) || 0,
         status: projectData.status || 'in progress',
         supervisors: projectData.supervisors || [],
-        workers: projectData.workers || [],
+        employees: projectData.employees || [],
         description: projectData.description || '',
         projectLead: projectData.projectLead || null,
         stages: (projectData.stages && projectData.stages.length > 0) ? projectData.stages : createdStages,
@@ -277,7 +280,7 @@ const mockProjectService = {
       if (!project) return null;
 
       project.stages = project.stages.map((stg) =>
-        (stg.id === stageId || (details.stageName && stg.name && stg.name.toLowerCase() === details.stageName.toLowerCase())) ? { ...stg, ...details } : stg
+        (stg.id === stageId || (details.stageName && stg.name && stg.name.toLowerCase() === details.stageName.toLowerCase())) ? applyStageChange(stg, details) : stg
       );
 
       saveProjects(projects);
@@ -369,15 +372,20 @@ function toApiStage(stage, index) {
   const body = {
     order: stage.order || index + 1,
     name: stage.name,
-    startDate: stage.startDate,
-    endDate: stage.endDate,
   };
+  // dates are optional on a new project; the server then uses the project's own dates
+  if (stage.startDate) body.startDate = stage.startDate;
+  if (stage.endDate) body.endDate = stage.endDate;
   if (isRealId(stage.id)) body.id = String(stage.id);
   if (stage.plannedHours !== undefined && stage.plannedHours !== '') body.plannedHours = Number(stage.plannedHours) || 0;
   if (stage.status) body.status = stage.status;
   const agencyId = stage.agencyId === 'internal' ? null : stage.agencyId;
   body.agencyId = isRealId(agencyId) ? String(agencyId) : null;
   if (stage.agencyName !== undefined) body.agencyName = stage.agencyName;
+  // a payment is sent only with a new stage; later changes go through updateStageDetails
+  if (!isRealId(stage.id) && stage.agencyAmount !== undefined && stage.agencyAmount !== null && stage.agencyAmount !== '') {
+    body.agencyAmount = Number(stage.agencyAmount);
+  }
   return body;
 }
 
@@ -392,7 +400,8 @@ function toApiProject(data) {
   if (data.totalCost !== undefined && data.totalCost !== '') body.totalCost = Number(data.totalCost) || 0;
   if (data.projectLead !== undefined) body.projectLead = data.projectLead ? Number(data.projectLead) : null;
   if (data.supervisors !== undefined) body.supervisors = toIds(data.supervisors);
-  if (data.workers !== undefined) body.workers = toIds(data.workers);
+  if (data.employees !== undefined) body.employees = toIds(data.employees);
+  if (data.contacts !== undefined) body.contacts = data.contacts;
   // a client is either an existing record (clientId) or just a phone number (clientContact)
   if (data.clientContact) {
     body.clientContact = String(data.clientContact).trim();
@@ -491,6 +500,12 @@ const liveProjectService = {
     if ('agencyId' in details) {
       body.agencyId = isRealId(details.agencyId) ? String(details.agencyId) : null;
     }
+    if ('agencyAmount' in details) {
+      body.agencyAmount = details.agencyAmount === '' || details.agencyAmount === null ? null : Number(details.agencyAmount);
+    }
+    if (details.addAmount) body.addAmount = Number(details.addAmount);
+    if (details.removeExtraId) body.removeExtraId = details.removeExtraId;
+    if (details.repeat) body.repeat = true;
     return apiClient.patch(`${PROJECT_URL}${projectId}/stages/${stageId}/`, body);
   },
 

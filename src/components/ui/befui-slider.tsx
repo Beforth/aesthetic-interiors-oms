@@ -22,7 +22,7 @@ export function Slider({ value, onValueChange, min = 0, max = 100, step = 1, sho
       {showValue && (
         <span
           aria-hidden
-          className="pointer-events-none absolute top-0 -translate-x-1/2 rounded-md bg-foreground px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-background opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+          className="pointer-events-none absolute top-0 -translate-x-1/2 rounded-md border border-border bg-popover px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-popover-foreground shadow-sm opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
           style={{ left: `calc(${pct}% + ${8 - pct * 0.16}px)` }}
         >
           {format(value)}

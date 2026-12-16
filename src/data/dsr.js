@@ -34,7 +34,7 @@ const PEOPLE = {
   rohit: { authorId: 'u1', authorName: 'Rohit Kumar', authorRole: 'Owner' },
   neha: { authorId: 'u2', authorName: 'Neha Kulkarni', authorRole: 'Manager' },
   vikram: { authorId: 'u3', authorName: 'Vikram Jadhav', authorRole: 'Site Supervisor' },
-  suresh: { authorId: 'u4', authorName: 'Suresh Gaikwad', authorRole: 'Site Worker' },
+  suresh: { authorId: 'u4', authorName: 'Suresh Gaikwad', authorRole: 'Site Employee' },
 };
 
 /** Local calendar date (YYYY-MM-DD) `daysAgo` days before today; never UTC, so it matches the user's day. */
@@ -104,7 +104,7 @@ export const mockDsrEntries = [
   }),
   entry('dsr-4', 0, 'neha', 'Finalised acoustic wall panel shades with the architect', 'Lavelle Road Commercial Studio', 'Design Work', 75, 'in progress'),
   entry('dsr-5', 0, 'vikram', 'False ceiling framing for the master bedroom, gypsum boards fixed', 'Indiranagar 4BHK Luxury Villa', 'Site Visit', 240, 'completed', {
-    note: '6 workers on site',
+    note: '6 employees on site',
     attachments: [
       {
         id: 'att-5-1',

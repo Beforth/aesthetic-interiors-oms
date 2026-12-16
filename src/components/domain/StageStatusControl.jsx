@@ -2,7 +2,7 @@ import React from 'react';
 import Icon from '../ui/Icon';
 
 /**
- * Stage status segment controller optimized for phone-first site supervisors and workers.
+ * Stage status segment controller optimized for phone-first site supervisors and employees.
  * Features 44px min touch targets and instant status feedback.
  *
  * @param {Object} props

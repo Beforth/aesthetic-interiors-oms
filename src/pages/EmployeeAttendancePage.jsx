@@ -16,6 +16,7 @@ import Modal from '../components/ui/Modal';
 import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Pagination from '../components/ui/Pagination';
+import Table from '../components/ui/Table';
 import { ClockIcon, EyeIcon, MailIcon, MapPinIcon, TrashIcon, UndoIcon, XIcon } from '../components/ui/icons';
 import DateInput from '../components/ui/DateInput';
 import SelectField from '../components/ui/SelectField';
@@ -94,10 +95,10 @@ const readHidden = (userId) => {
 };
 
 /**
- * Attendance for a site worker: only their own records and their own requests, one Check In / Check Out button.
+ * Attendance for a site employee: only their own records and their own requests, one Check In / Check Out button.
  * No staff list, role filter, import, export or office settings.
  */
-export function WorkerAttendancePage() {
+export function EmployeeAttendancePage() {
   const { currentUser } = useAuth();
   const toast = useToast();
   const me = String(currentUser?.id ?? '');
@@ -119,8 +120,18 @@ export function WorkerAttendancePage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isRequestOpen, setIsRequestOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ type: REQUEST_TYPES[0], date: isoDay(0), reason: '', requestedCheckIn: '', requestedCheckOut: '' });
+  const [form, setForm] = useState({ type: REQUEST_TYPES[0], date: isoDay(0), reason: '', requestedCheckIn: '', requestedCheckOut: '', place: '' });
   const [formErrors, setFormErrors] = useState({});
+  // where I may check in: the office and my own projects' sites
+  const [places, setPlaces] = useState([]);
+  // where I can say I was in a request: the office and my projects (with or without a saved location)
+  const [requestPlaces, setRequestPlaces] = useState([]);
+  useEffect(() => {
+    attendanceService.getMyCheckInPlaces().then((list) => setPlaces(Array.isArray(list) ? list : [])).catch(() => {});
+    attendanceService.getPlaces().then((list) => setRequestPlaces(Array.isArray(list) ? list : [])).catch(() => {});
+  }, []);
+  // a request about a working day says where the person was (not for undoing a check-out or working from home)
+  const asksPlace = (type) => !['Undo Check-Out', 'Work From Home'].includes(type);
 
   const load = useCallback(async () => {
     try {
@@ -129,10 +140,10 @@ export function WorkerAttendancePage() {
         setRecords((today || []).filter((r) => String(r.userId) === me && !r.placeholder));
         setRequests((list || []).filter((r) => String(r.userId) === me));
       } else {
-        // the server only ever returns the signed-in person's own rows
+        // only the signed-in person's own rows ("me"), even for someone the server would show everyone to
         const [recordRows, requestRows] = await Promise.all([
-          apiClient.getAll(`${BASE}/records/`, { from, to }),
-          apiClient.getAll(`${BASE}/requests/`),
+          apiClient.getAll(`${BASE}/records/`, { from, to, person: 'me' }),
+          apiClient.getAll(`${BASE}/requests/`, { person: 'me' }),
         ]);
         setRecords(
           recordRows.map((r) => ({
@@ -220,7 +231,7 @@ export function WorkerAttendancePage() {
 
   // ---- requests ----------------------------------------------------------------------------------------------------
   const openRequest = () => {
-    setForm({ type: REQUEST_TYPES[0], date: isoDay(0), reason: '', requestedCheckIn: '', requestedCheckOut: '' });
+    setForm({ type: REQUEST_TYPES[0], date: isoDay(0), reason: '', requestedCheckIn: '', requestedCheckOut: '', place: '' });
     setFormErrors({});
     setIsRequestOpen(true);
   };
@@ -232,6 +243,9 @@ export function WorkerAttendancePage() {
     if (!form.reason.trim() || form.reason.trim().length < 5) errors.reason = 'Give a reason (at least 5 characters)';
     if (['Punch Regularization', 'Missed Punch'].includes(form.type) && !form.requestedCheckIn.trim()) {
       errors.requestedCheckIn = 'Check-in time is required';
+    }
+    if (asksPlace(form.type) && requestPlaces.length > 0 && !form.place) {
+      errors.place = 'Choose where you were working';
     }
     if (Object.keys(errors).length) {
       setFormErrors(errors);
@@ -246,13 +260,14 @@ export function WorkerAttendancePage() {
         reason: form.reason.trim(),
         ...(withTimes && form.requestedCheckIn.trim() ? { requestedCheckIn: form.requestedCheckIn.trim() } : {}),
         ...(withTimes && form.requestedCheckOut.trim() ? { requestedCheckOut: form.requestedCheckOut.trim() } : {}),
+        ...(asksPlace(form.type) && form.place ? { place: form.place } : {}),
       };
       if (isDebug()) {
         await attendanceService.submitRequest({ ...body, userId: me, employeeName: currentUser?.name });
       } else {
         await apiClient.post(`${BASE}/requests/`, body); // for yourself: no userId
       }
-      toast.success('Request sent to your manager');
+      toast.success('Request sent for approval');
       setIsRequestOpen(false);
       setTab('requests');
       await load();
@@ -321,6 +336,68 @@ export function WorkerAttendancePage() {
   const recordsPager = usePagination(visibleRecords);
   const requestsPager = usePagination(visibleRequests);
 
+  const recordActions = (r) => (
+    <button
+      type="button"
+      onClick={() => setViewRecord(r)}
+      className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg transition-colors cursor-pointer"
+      title="View details"
+    >
+      <EyeIcon className="size-4" />
+    </button>
+  );
+  const requestActions = (req) => {
+    const pending = String(req.status).toLowerCase() === 'pending';
+    return (
+      <div className="flex items-center justify-end gap-1.5">
+        <button
+          type="button"
+          onClick={() => setViewRequest(req)}
+          className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+          title="View details"
+        >
+          <EyeIcon className="size-4" />
+        </button>
+        {pending && (
+          <button
+            type="button"
+            onClick={() => setWithdrawTarget(req)}
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10 transition-colors cursor-pointer"
+            title="Withdraw request"
+          >
+            <UndoIcon className="size-4" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setDeleteTarget(req)}
+          className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+          title="Delete request"
+        >
+          <TrashIcon className="size-4" />
+        </button>
+      </div>
+    );
+  };
+  // phone list columns: the first is the line's title, "status" shows beside it, the rest open on a tap
+  const recordColumns = [
+    { key: 'date', header: 'Date' },
+    { key: 'status', header: 'Status', render: (r) => RECORD_LABELS[r.status] || r.status },
+    { key: 'in', header: 'Check-In', render: (r) => formatIndianTime(r.checkInTime) },
+    { key: 'out', header: 'Check-Out', render: (r) => formatIndianTime(r.checkOutTime) },
+    { key: 'site', header: 'Checked In At', render: (r) => (r.site ? cleanLocationName(r.site) : '—') },
+    { key: 'hours', header: 'Hours', render: (r) => hoursText(r.workedMinutes) },
+    { key: 'actions', header: 'Actions', render: (r) => recordActions(r) },
+  ];
+  const requestColumns = [
+    { key: 'date', header: 'Date' },
+    { key: 'status', header: 'Status', render: (req) => <RequestStatus status={req.status} /> },
+    { key: 'type', header: 'Type' },
+    { key: 'place', header: 'Location', render: (req) => req.placeName || '—' },
+    { key: 'reason', header: 'Reason' },
+    { key: 'actions', header: 'Actions', render: (req) => requestActions(req) },
+  ];
+
   const punchLabel = punching ? 'Verifying GPS...' : checkedOut ? 'Checked Out' : working ? 'Check Out' : 'Check In';
 
   return (
@@ -340,6 +417,19 @@ export function WorkerAttendancePage() {
           </Button>
         }
       />
+
+      {/* where this person's Check In works, so nobody tries at a site they are not on */}
+      {places.length > 0 && !checkedOut && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 text-xs">
+          <span className="font-medium text-muted-foreground">You can check in at:</span>
+          {places.map((place) => (
+            <span key={place.id} className="rounded-full border border-border bg-secondary px-2.5 py-0.5 font-medium text-foreground">
+              {place.name}
+              {place.type === 'office' ? ' (office)' : ''}
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* Late / Penalty / Half Day Individual Notice */}
       {checkedIn && todayRecord?.status === 'late' && (
@@ -384,8 +474,22 @@ export function WorkerAttendancePage() {
         </div>
       )}
 
-      {/* Today at a glance: the first thing the worker sees on this page */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {/* Today at a glance: the first thing the employee sees on this page */}
+      {/* phone: four small tiles in one row */}
+      <div className="grid grid-cols-4 gap-1.5 sm:hidden">
+        {[
+          ['In', checkedIn ? formatIndianTime(todayRecord.checkInTime) : '—'],
+          ['Out', checkedOut ? formatIndianTime(todayRecord.checkOutTime) : '—'],
+          ['Worked', hoursText(workedToday)],
+          ['Status', checkedOut ? 'Out' : working ? 'In' : 'Not in'],
+        ].map(([label, value]) => (
+          <div key={label} className="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-card px-1 py-2 text-center">
+            <span className="text-[10px] font-medium text-muted-foreground">{label}</span>
+            <span className="w-full truncate font-mono text-xs font-semibold text-foreground">{value}</span>
+          </div>
+        ))}
+      </div>
+      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Check-in" icon={<ClockIcon />} value={checkedIn ? formatIndianTime(todayRecord.checkInTime) : '—'} />
         <StatCard label="Check-out" icon={<ClockIcon />} value={checkedOut ? formatIndianTime(todayRecord.checkOutTime) : '—'} />
         <StatCard label="Working today" icon={<ClockIcon />} value={hoursText(workedToday)} />
@@ -414,7 +518,18 @@ export function WorkerAttendancePage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          {/* phones: the shared compact list (tap a day for its details) */}
+          <Table
+            className="md:hidden"
+            variant="clean"
+            columns={recordColumns}
+            data={recordsPager.paginatedItems}
+            loading={loading}
+            pagination={false}
+            emptyTitle="No attendance records in this period."
+            emptyDescription=""
+          />
+          <div className="hidden overflow-x-auto rounded-xl border border-border bg-card md:block">
             <table className="w-full text-left text-xs">
               <thead className="bg-muted/50 border-b border-border uppercase font-semibold text-[10px] text-muted-foreground tracking-wider">
                 <tr>
@@ -441,21 +556,16 @@ export function WorkerAttendancePage() {
                       <td className="p-3 text-foreground">
                         <span className="inline-flex items-center gap-1">
                           <MapPinIcon className="size-3.5 text-primary shrink-0" />
-                          {cleanLocationName(r.site || 'Office')}
+                          {r.site ? cleanLocationName(r.site) : '—'}
                         </span>
+                        {/* an entry a manager made for me, so I know I was marked present and by whom */}
+                        {r.markedBy && r.markedBy !== 'self' && (
+                          <span className="mt-0.5 block text-[11px] font-medium text-muted-foreground">Marked by {r.markedBy}</span>
+                        )}
                       </td>
                       <td className="p-3 font-mono text-foreground">{hoursText(r.workedMinutes)}</td>
                       <td className="p-3 text-foreground">{RECORD_LABELS[r.status] || r.status}</td>
-                      <td className="p-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setViewRecord(r)}
-                          className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg transition-colors cursor-pointer"
-                          title="View details"
-                        >
-                          <EyeIcon className="size-4" />
-                        </button>
-                      </td>
+                      <td className="p-3 text-right">{recordActions(r)}</td>
                     </tr>
                   ))
                 )}
@@ -489,7 +599,17 @@ export function WorkerAttendancePage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          {/* phones: the shared compact list (tap a request for its details) */}
+          <Table
+            className="md:hidden"
+            variant="clean"
+            columns={requestColumns}
+            data={requestsPager.paginatedItems}
+            pagination={false}
+            emptyTitle="No requests yet"
+            emptyDescription="Missed a punch or checked out by mistake? Send a request for approval."
+          />
+          <div className="hidden overflow-x-auto rounded-xl border border-border bg-card md:block">
             <table className="w-full text-left text-xs">
               <thead className="bg-muted/50 border-b border-border uppercase font-semibold text-[10px] text-muted-foreground tracking-wider">
                 <tr>
@@ -509,51 +629,24 @@ export function WorkerAttendancePage() {
                           <MailIcon className="size-6 opacity-70" />
                         </div>
                         <h4 className="text-sm font-semibold text-foreground">No requests yet</h4>
-                        <p className="text-xs mt-1">Missed a punch or checked out by mistake? Send a request to your manager.</p>
+                        <p className="text-xs mt-1">Missed a punch or checked out by mistake? Send a request for approval.</p>
                       </div>
                     </td>
                   </tr>
                 ) : (
                   requestsPager.paginatedItems.map((req) => {
-                    const pending = String(req.status).toLowerCase() === 'pending';
                     return (
                       <tr key={req.id} className="hover:bg-muted/40 transition-colors">
                         <td className="p-3.5 whitespace-nowrap font-medium text-foreground">{req.date}</td>
-                        <td className="p-3.5 text-foreground">{req.type}</td>
+                        <td className="p-3.5 text-foreground">
+                          {req.type}
+                          {req.placeName && <span className="mt-0.5 block text-[11px] text-muted-foreground">at {req.placeName}</span>}
+                        </td>
                         <td className="p-3.5 max-w-xs sm:max-w-md">
                           <p className="text-foreground leading-relaxed line-clamp-2" title={req.reason}>{req.reason}</p>
                         </td>
                         <td className="p-3.5 text-center"><RequestStatus status={req.status} /></td>
-                        <td className="p-3.5 text-right whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setViewRequest(req)}
-                              className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-                              title="View details"
-                            >
-                              <EyeIcon className="size-4" />
-                            </button>
-                            {pending && (
-                              <button
-                                type="button"
-                                onClick={() => setWithdrawTarget(req)}
-                                className="p-1.5 rounded-lg text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10 transition-colors cursor-pointer"
-                                title="Withdraw request"
-                              >
-                                <UndoIcon className="size-4" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(req)}
-                              className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-                              title="Delete request"
-                            >
-                              <TrashIcon className="size-4" />
-                            </button>
-                          </div>
-                        </td>
+                        <td className="p-3.5 text-right whitespace-nowrap">{requestActions(req)}</td>
                       </tr>
                     );
                   })
@@ -576,7 +669,7 @@ export function WorkerAttendancePage() {
             <div><p className="text-muted-foreground">Check-out</p><p className="font-mono font-semibold text-foreground mt-0.5">{formatIndianTime(viewRecord.checkOutTime)}</p></div>
             <div className="col-span-2">
               <p className="text-muted-foreground">Site</p>
-              <p className="font-semibold text-foreground mt-0.5 flex items-center gap-1"><MapPinIcon className="size-3.5 text-primary" />{cleanLocationName(viewRecord.site || 'Office')}</p>
+              <p className="font-semibold text-foreground mt-0.5 flex items-center gap-1"><MapPinIcon className="size-3.5 text-primary" />{viewRecord.site ? cleanLocationName(viewRecord.site) : '—'}</p>
               {viewRecord.distanceMeters != null && <p className="text-[11px] text-muted-foreground mt-0.5">{viewRecord.distanceMeters} m from the site when you checked in</p>}
             </div>
             {viewRecord.correctionReason && (
@@ -608,6 +701,9 @@ export function WorkerAttendancePage() {
                 <div><p className="text-muted-foreground">Requested check-out</p><p className="font-mono font-semibold text-foreground mt-0.5">{viewRequest.requestedCheckOut || '—'}</p></div>
               </div>
             )}
+            {viewRequest.placeName && (
+              <div><p className="text-muted-foreground">Where you were</p><p className="font-semibold text-foreground mt-0.5">{viewRequest.placeName}</p></div>
+            )}
             <div><p className="text-muted-foreground">Your reason</p><p className="text-foreground mt-0.5 leading-relaxed">{viewRequest.reason}</p></div>
             {viewRequest.decidedBy && (
               <div className="p-2.5 rounded-lg bg-muted/50 border border-border">
@@ -624,16 +720,16 @@ export function WorkerAttendancePage() {
         isOpen={isRequestOpen}
         onClose={() => setIsRequestOpen(false)}
         title="Attendance request"
-        subtitle="Ask your manager to fix or add a day"
+        subtitle="Ask for a day to be fixed or added"
         size="lg"
         footer={
           <div className="flex items-center justify-end gap-2 w-full">
             <Button type="button" variant="outline" size="sm" onClick={() => setIsRequestOpen(false)}>Cancel</Button>
-            <Button type="submit" form="worker-request-form" variant="primary" size="sm" loading={saving}>Send request</Button>
+            <Button type="submit" form="employee-request-form" variant="primary" size="sm" loading={saving}>Send request</Button>
           </div>
         }
       >
-        <form id="worker-request-form" onSubmit={submitRequest} noValidate className="space-y-4 text-xs">
+        <form id="employee-request-form" onSubmit={submitRequest} noValidate className="space-y-4 text-xs">
           <div className="space-y-1.5">
             <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Request Type</label>
             <SelectField
@@ -665,6 +761,25 @@ export function WorkerAttendancePage() {
             />
             {formErrors.date && <p className="text-[11px] font-medium text-destructive">{formErrors.date}</p>}
           </div>
+
+          {asksPlace(form.type) && requestPlaces.length > 0 && (
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Where were you working?</label>
+              <SelectField
+                value={form.place}
+                onChange={(e) => { setForm({ ...form, place: e.target.value }); setFormErrors((p) => ({ ...p, place: null })); }}
+                className={cn('w-full', formErrors.place && 'border-destructive')}
+              >
+                <option value="">Choose the office or a project…</option>
+                {requestPlaces.map((pl) => (
+                  <option key={pl.id} value={pl.id}>
+                    {pl.type === 'office' ? `${pl.name} (office)` : pl.name}
+                  </option>
+                ))}
+              </SelectField>
+              {formErrors.place && <p className="text-[11px] font-medium text-destructive">{formErrors.place}</p>}
+            </div>
+          )}
 
           {NEEDS_TIMES.includes(form.type) && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -732,4 +847,4 @@ export function WorkerAttendancePage() {
   );
 }
 
-export default WorkerAttendancePage;
+export default EmployeeAttendancePage;

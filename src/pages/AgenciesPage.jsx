@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agencyService } from '../services/agencyService';
 import { TRADE_SKILLS_CATALOG, FITOUT_12_STAGES } from '../data/agencies';
 import { mockProjects } from '../data/projects';
@@ -40,8 +40,51 @@ import {
 } from '../utils/validators';
 import MoneyInput from '../components/ui/MoneyInput';
 import StepperInput from '../components/ui/StepperInput';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import MultiSelect from '../components/ui/MultiSelect';
+import { agencyTrades } from '../utils/agencyTrades';
+import Tabs from '../components/ui/Tabs';
+import VendorsPanel from '../components/domain/VendorsPanel';
+import LabourPayoutsPanel from '../components/domain/LabourPayoutsPanel';
+import { LabourFormModal } from '../components/domain/PayoutForms';
+import { projectService } from '../services/projectService';
+
+/**
+ * The three directories of the people the sites pay, one switch at the top (kept in the address as ?view=):
+ * Agencies (stage work), Vendors (material: add, edit, delete, and each vendor's bill records) and Labour (payouts).
+ */
+const VIEWS = [
+  { id: 'agencies', label: 'Agencies' },
+  { id: 'vendors', label: 'Vendors' },
+  { id: 'labour', label: 'Labour payouts' },
+];
+
+function LabourView() {
+  const [projects, setProjects] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    Promise.resolve(projectService.getAllProjects())
+      .then((rows) => setProjects(Array.isArray(rows) ? rows : []))
+      .catch(() => setProjects([]));
+  }, []);
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <PermissionGate permission="payments.labour.manage">
+          <Button size="sm" leadingIcon="plus" onClick={() => setOpen(true)}>
+            Record labour payout
+          </Button>
+        </PermissionGate>
+      </div>
+      <LabourPayoutsPanel projects={projects} reloadKey={reload} />
+      <LabourFormModal isOpen={open} projects={projects} onClose={() => setOpen(false)} onSaved={() => setReload((n) => n + 1)} />
+    </div>
+  );
+}
 
 const TRADE_OPTIONS = [
+  { value: 'Cleaning', label: 'Cleaning & Site Clearance' },
   { value: 'Ceiling', label: 'Ceiling (Gypsum / False Ceiling)' },
   { value: 'Carpenter', label: 'Carpenter & Woodwork' },
   { value: 'Tiles', label: 'Tiles, Stone & Marble Flooring' },
@@ -51,6 +94,8 @@ const TRADE_OPTIONS = [
   { value: 'Paint', label: 'Painting, Duco & PU Polishing' },
   { value: 'Civil', label: 'Civil, Masonry & Plastering' },
   { value: 'Fabrication', label: 'Metal Fabrication & Grills' },
+  { value: 'Finishing', label: 'Finishing (Wallpaper & Curtains)' },
+  { value: 'Artistic', label: 'Artistic & Texture Work' },
 ];
 
 const STATUS_OPTIONS = [
@@ -111,7 +156,8 @@ function saveCustomTrade(newTrade) {
 
 const DEFAULT_FORM = {
   name: '',
-  trade: 'Ceiling',
+  kind: 'agency',
+  trade: '',
   additionalTrades: [],
   ownerName: '',
   contactPerson: '',
@@ -129,9 +175,10 @@ const DEFAULT_FORM = {
   paymentTerms: 'Weekly Running Bill',
   gstin: '',
   pan: '',
+  aadhaar: '',
   bankDetails: '',
   status: 'active',
-  rating: 4.8,
+  rating: 0, // a new agency is not rated: it is rated later, from Edit, once its work is known
   notes: '',
 };
 
@@ -142,6 +189,23 @@ export function AgenciesPage() {
   const canManageAgencies = usePermission('agencies.manage');
 
   const [agencies, setAgencies] = useState([]);
+  const [params, setParams] = useSearchParams();
+  const view = VIEWS.some((v) => v.id === params.get('view')) ? params.get('view') : 'agencies';
+  const switchView = (next) =>
+    setParams(
+      (prev) => {
+        const out = new URLSearchParams(prev);
+        if (next === 'agencies') out.delete('view');
+        else out.set('view', next);
+        return out;
+      },
+      { replace: true }
+    );
+  const viewSwitch = (
+    <div className="rounded-xl border border-border bg-card p-1.5">
+      <Tabs tabs={VIEWS} activeTab={view} onChange={switchView} />
+    </div>
+  );
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [tradeFilter, setTradeFilter] = useState('ALL');
@@ -173,7 +237,7 @@ export function AgenciesPage() {
       // Picking "+ Add" from the dropdown leaves the placeholder selected; replace it
       // with the real category once it has been created. The side "+" keeps the
       // current primary trade and only appends an extra one.
-      const trade = prev.trade === ADD_TRADE_OPTION ? trimmed : prev.trade;
+      const trade = !prev.trade || prev.trade === ADD_TRADE_OPTION ? trimmed : prev.trade;
       const alreadyAdded = trade === trimmed || (prev.additionalTrades || []).includes(trimmed);
       return {
         ...prev,
@@ -192,7 +256,7 @@ export function AgenciesPage() {
     // Cancelling after choosing "+ Add" must not keep the placeholder as the trade.
     setFormData((prev) =>
       prev.trade === ADD_TRADE_OPTION
-        ? { ...prev, trade: TRADE_OPTIONS[0]?.value || 'Ceiling' }
+        ? { ...prev, trade: '' }
         : prev
     );
     setNewTradeName('');
@@ -232,7 +296,8 @@ export function AgenciesPage() {
     setLoading(true);
     try {
       const data = await agencyService.getAllAgencies();
-      setAgencies(data);
+      // vendors have their own view; this directory is the agencies who do stage work
+      setAgencies((Array.isArray(data) ? data : []).filter((a) => a.kind !== 'vendor'));
     } catch (err) {
       toast.error('Failed to load agency directory');
     } finally {
@@ -249,12 +314,12 @@ export function AgenciesPage() {
     const totalAgencies = agencies.length;
     const totalArtisans = agencies.reduce((acc, a) => acc + (Number(a.teamSize) || 0), 0);
     const activeSites = agencies.reduce((acc, a) => acc + (a.activeProjects?.length || 0), 0);
-    const uniqueTrades = new Set(agencies.map((a) => a.trade).filter(Boolean)).size;
+    const uniqueTrades = new Set(agencies.flatMap(agencyTrades)).size;
     return { totalAgencies, totalArtisans, activeSites, uniqueTrades };
   }, [agencies]);
 
   const tradesList = useMemo(() => {
-    const set = new Set(agencies.map((a) => a.trade).filter(Boolean));
+    const set = new Set(agencies.flatMap(agencyTrades));
     return Array.from(set);
   }, [agencies]);
 
@@ -266,7 +331,7 @@ export function AgenciesPage() {
         a.name?.toLowerCase().includes(q) ||
         a.ownerName?.toLowerCase().includes(q) ||
         a.contactPerson?.toLowerCase().includes(q) ||
-        a.trade?.toLowerCase().includes(q) ||
+        agencyTrades(a).some((t) => t.toLowerCase().includes(q)) ||
         a.phone?.includes(q) ||
         a.city?.toLowerCase().includes(q) ||
         a.address?.toLowerCase().includes(q) ||
@@ -279,7 +344,7 @@ export function AgenciesPage() {
                 st.products.some((pr) => pr.toLowerCase().includes(q)))
           ));
 
-      const matchesTrade = tradeFilter === 'ALL' || a.trade === tradeFilter;
+      const matchesTrade = tradeFilter === 'ALL' || agencyTrades(a).includes(tradeFilter);
       const matchesStatus = statusFilter === 'ALL' || a.status === statusFilter;
 
       const matchesStage =
@@ -332,13 +397,7 @@ export function AgenciesPage() {
       city: '',
       skills: [],
       additionalTrades: [],
-      stages: [
-        {
-          stageOrder: 2,
-          stageName: 'Ceiling',
-          products: [],
-        },
-      ],
+      stages: [],
     });
     setSkillInput('');
     setStageProductInputs({});
@@ -350,7 +409,8 @@ export function AgenciesPage() {
     setEditingAgency(agency);
     setFormData({
       name: agency.name || '',
-      trade: agency.trade || 'Ceiling',
+      kind: agency.kind || 'agency',
+      trade: agency.trade || '',
       additionalTrades: Array.isArray(agency.additionalTrades)
         ? [...agency.additionalTrades]
         : [],
@@ -370,9 +430,10 @@ export function AgenciesPage() {
       paymentTerms: agency.paymentTerms || 'Weekly Running Bill',
       gstin: agency.gstin || '',
       pan: agency.pan || '',
+      aadhaar: agency.aadhaar || '',
       bankDetails: agency.bankDetails || '',
       status: agency.status || 'active',
-      rating: agency.rating !== undefined ? agency.rating : 4.8,
+      rating: agency.rating !== undefined && agency.rating !== null ? agency.rating : 0,
       notes: agency.notes || '',
     });
     setSkillInput('');
@@ -401,31 +462,28 @@ export function AgenciesPage() {
     }));
   };
 
-  const handleTradeChange = (newTrade) => {
-    if (newTrade === ADD_TRADE_OPTION) {
-      setNewTradeName('');
-      setIsAddTradeModalOpen(true);
-      return;
-    }
-
-    const suggested = TRADE_SKILLS_CATALOG[newTrade] || [];
-    const matchedStage = FITOUT_12_STAGES.find((s) => s.trade === newTrade);
-
+  // Ticking a trade also ticks its stage and suggests skills; unticking takes the stage back out
+  const handleTradesChange = (next) => {
     setFormData((prev) => {
-      let nextStages = [...prev.stages];
-      if (matchedStage && !nextStages.some((st) => st.stageOrder === matchedStage.order)) {
-        nextStages.push({
-          stageOrder: matchedStage.order,
-          stageName: matchedStage.name,
-          products: [...matchedStage.defaultProducts.slice(0, 4)],
-        });
-      }
+      const before = agencyTrades(prev);
+      const added = next.filter((trade) => !before.includes(trade));
+      const removed = before.filter((trade) => !next.includes(trade));
+      const stageFor = (trade) => FITOUT_12_STAGES.find((s) => s.trade === trade);
+
+      let stages = prev.stages.filter((st) => !removed.some((trade) => stageFor(trade)?.order === st.stageOrder));
+      added.forEach((trade) => {
+        const match = stageFor(trade);
+        if (match && !stages.some((st) => st.stageOrder === match.order)) {
+          stages = [...stages, { stageOrder: match.order, stageName: match.name, products: [...match.defaultProducts.slice(0, 4)] }];
+        }
+      });
 
       return {
         ...prev,
-        trade: newTrade,
-        skills: prev.skills.length === 0 ? suggested.slice(0, 4) : prev.skills,
-        stages: nextStages,
+        trade: next[0] || '',
+        additionalTrades: next.slice(1),
+        skills: prev.skills.length === 0 && added.length ? (TRADE_SKILLS_CATALOG[added[0]] || []).slice(0, 4) : prev.skills,
+        stages: stages.sort((a, b) => a.stageOrder - b.stageOrder),
       };
     });
   };
@@ -513,10 +571,16 @@ export function AgenciesPage() {
       if (emailErr) errs.email = emailErr;
     }
 
+    if (formData.aadhaar && !/^[0-9]{12}$/.test(formData.aadhaar)) {
+      errs.aadhaar = 'Enter the 12-digit Aadhaar number';
+    }
+
     if (formData.pincode) {
       const pinErr = validatePincode(formData.pincode);
       if (pinErr) errs.pincode = pinErr;
     }
+
+    if (!formData.trade) errs.trade = 'Select at least one trade';
 
     setFormErrors(errs);
     return Object.keys(errs).length === 0;
@@ -532,6 +596,7 @@ export function AgenciesPage() {
         toast.success(`Agency "${formData.name}" updated successfully`);
       } else {
         await agencyService.createAgency(formData);
+        clearDraft('new-agency');
         toast.success(`Agency "${formData.name}" registered successfully`);
       }
       setIsFullFormOpen(false);
@@ -571,6 +636,11 @@ export function AgenciesPage() {
           >
             {a.name}
           </button>
+          {a.kind === 'vendor' && (
+            <span className="w-fit rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+              Vendor
+            </span>
+          )}
           <span className="truncate text-xs text-muted-foreground">
             Owner: <span className="font-medium text-foreground">{a.ownerName || a.contactPerson}</span>
           </span>
@@ -729,6 +799,20 @@ export function AgenciesPage() {
   );
 
   // If user clicked "Register New Agency" or "Edit Agency", render the full page form view
+  // Vendors and Labour are their own views under the same switch
+  if (view !== 'agencies') {
+    return (
+      <div className="space-y-5 pb-12">
+        <PageHeader
+          title={view === 'vendors' ? 'Vendors' : 'Labour payouts'}
+          subtitle={view === 'vendors' ? 'Shops and suppliers who sell material to the sites' : 'What the site labour is paid, project by project'}
+        />
+        {viewSwitch}
+        {view === 'vendors' ? <VendorsPanel /> : <LabourView />}
+      </div>
+    );
+  }
+
   if (isFullFormOpen) {
     return (
       <div className="w-full space-y-6 pb-12 animate-fadeIn">
@@ -737,6 +821,7 @@ export function AgenciesPage() {
           <div>
             <button
               type="button"
+              data-page-back
               onClick={() => setIsFullFormOpen(false)}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer mb-2"
             >
@@ -769,6 +854,13 @@ export function AgenciesPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
+          {!editingAgency && (
+            <FormDraft
+              formKey="new-agency"
+              data={formData}
+              onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
+            />
+          )}
           <Card className="rounded-xl border border-muted-foreground/35 dark:border-muted-foreground/30 bg-card shadow-2xs">
             <div className="space-y-8 p-1 sm:p-2">
               {/* 1. Agency Information */}
@@ -804,59 +896,33 @@ export function AgenciesPage() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <div className="flex items-end gap-1.5">
-                      <div className="flex-1">
-                        <Select
-                          label="Trade Category"
-                          required
-                          value={formData.trade}
-                          onChange={(e) => handleTradeChange(e.target.value)}
-                          options={[
-                            ...allTradeOptions,
-                            { value: ADD_TRADE_OPTION, label: '+ Add new trade category' },
-                          ]}
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNewTradeName('');
-                          setIsAddTradeModalOpen(true);
-                        }}
-                        title="Add trade category (can add multiple)"
-                        className="p-2 h-9 rounded-lg border border-border bg-card hover:bg-muted text-foreground transition-colors cursor-pointer flex items-center justify-center shrink-0 mb-0.5"
-                      >
-                        <PlusIcon className="size-4" />
-                      </button>
+                  <div className="flex items-start gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <MultiSelect
+                        label="Trades"
+                        placeholder="Select one or more"
+                        options={[
+                          ...allTradeOptions,
+                          ...agencyTrades(formData)
+                            .filter((trade) => !allTradeOptions.some((o) => o.value === trade))
+                            .map((trade) => ({ value: trade, label: trade })),
+                        ]}
+                        value={agencyTrades(formData)}
+                        onChange={handleTradesChange}
+                        error={formErrors.trade}
+                      />
                     </div>
-                    {(formData.additionalTrades || []).length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                        {formData.additionalTrades.map((trade) => (
-                          <span
-                            key={trade}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 text-primary text-[11px] font-medium"
-                          >
-                            {trade}
-                            <button
-                              type="button"
-                              title={`Remove ${trade}`}
-                              onClick={() =>
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  additionalTrades: (prev.additionalTrades || []).filter(
-                                    (t) => t !== trade
-                                  ),
-                                }))
-                              }
-                              className="text-primary hover:text-destructive cursor-pointer"
-                            >
-                              <XIcon className="size-3" />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewTradeName('');
+                        setIsAddTradeModalOpen(true);
+                      }}
+                      title="Add a new trade category"
+                      className="mt-6 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-muted"
+                    >
+                      <PlusIcon className="size-4" />
+                    </button>
                   </div>
 
                   <Input
@@ -977,16 +1043,16 @@ export function AgenciesPage() {
                 </div>
               </div>
 
-              {/* 3. Worker Skills */}
+              {/* 3. Employee Skills */}
               <div className="space-y-3">
                 <div>
-                  <h3 className="text-base font-bold text-foreground tracking-tight">Worker Skills</h3>
+                  <h3 className="text-base font-bold text-foreground tracking-tight">Employee Skills</h3>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <Input
                     type="text"
-                    placeholder="Type artisan skill (e.g. Gypsum Board, CNC Cutting, PU Polishing) and press Enter..."
+                    placeholder="Type employee skill (e.g. Gypsum Board, CNC Cutting, PU Polishing) and press Enter..."
                     value={skillInput}
                     onChange={(e) => setSkillInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -1033,7 +1099,7 @@ export function AgenciesPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                   <StepperInput
-                    label="Number of Workers"
+                    label="Number of Employees"
                    
                     min={1}
                     max={200}
@@ -1066,20 +1132,57 @@ export function AgenciesPage() {
                   />
                 </div>
 
-                <div className="flex flex-col gap-1.5 pt-1">
-                  <span className="text-xs font-medium text-foreground">Agency Rating</span>
-                  <StarRating
-                    value={Number(formData.rating) || 0}
-                    onChange={(rating) =>
-                      setFormData((prev) => ({ ...prev, rating }))
-                    }
-                    size="md"
-                    showScore
-                  />
-                  <span className="text-[11px] text-muted-foreground">
-                    Rate this agency from 0 to 5. The rating is shown in the agency directory.
-                  </span>
-                </div>
+                {/* Rating: only when editing. A new agency is not rated until its work is known. */}
+                {editingAgency ? (
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    <span className="text-xs font-medium text-foreground">Agency Rating</span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <StarRating
+                        value={Number(formData.rating) || 0}
+                        onChange={(rating) => setFormData((prev) => ({ ...prev, rating }))}
+                        size="md"
+                        showScore={false}
+                      />
+                      <label className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          aria-label="Rating out of 5"
+                          min={0}
+                          max={5}
+                          step={0.1}
+                          value={formData.rating === '' ? '' : Number(formData.rating) || ''}
+                          placeholder="0.0"
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            if (raw === '') return setFormData((prev) => ({ ...prev, rating: '' }));
+                            const n = Math.min(5, Math.max(0, Math.round(Number(raw) * 10) / 10));
+                            if (!Number.isNaN(n)) setFormData((prev) => ({ ...prev, rating: n }));
+                          }}
+                          onBlur={() => setFormData((prev) => ({ ...prev, rating: Number(prev.rating) || 0 }))}
+                          className="h-8 w-16 rounded-md border border-border bg-background px-2 text-center font-mono text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                        <span className="text-xs text-muted-foreground">/ 5</span>
+                      </label>
+                      {Number(formData.rating) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setFormData((prev) => ({ ...prev, rating: 0 }))}
+                          className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-destructive hover:underline"
+                        >
+                          Clear rating
+                        </button>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-muted-foreground">
+                      Click the stars (left half of a star for a half) or type a number from 0 to 5, e.g. 4.3. Rate once you have seen the agency's work.
+                    </span>
+                  </div>
+                ) : (
+                  <p className="pt-1 text-[11px] text-muted-foreground">
+                    New agencies start as <span className="font-medium text-foreground">Not rated</span>. Rate them later from Edit, once you have seen their work.
+                  </p>
+                )}
               </div>
 
               {/* 5. Tax & Bank Details */}
@@ -1088,7 +1191,17 @@ export function AgenciesPage() {
                   <h3 className="text-base font-bold text-foreground tracking-tight">Tax & Bank Details</h3>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Input
+                    label="Aadhaar Card Number"
+                    inputMode="numeric"
+                    maxLength={14}
+                    placeholder="12 digits"
+                    value={formData.aadhaar.replace(/(.{4})(?=.)/g, '$1 ')}
+                    onChange={(e) => setFormData({ ...formData, aadhaar: e.target.value.replace(/\D/g, '').slice(0, 12) })}
+                    error={formErrors.aadhaar}
+                  />
+
                   <Input
                     label="GSTIN Number (Optional)"
                     maxLength={15}
@@ -1213,8 +1326,8 @@ export function AgenciesPage() {
         }
       />
 
-      {/* Compact KPI summary */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {/* Compact KPI summary: on a phone two side by side, the third full width below */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1">
         <StatCard
           variant="inline"
           label="Registered Agencies"
@@ -1225,9 +1338,9 @@ export function AgenciesPage() {
         />
         <StatCard
           variant="inline"
-          label="Total Workers"
+          label="Total Employees"
           value={stats.totalArtisans}
-          subtext="Active workers on roll"
+          subtext="Active employees on roll"
           icon={<UsersIcon className="size-5" />}
           tone="success"
         />
@@ -1239,6 +1352,8 @@ export function AgenciesPage() {
           icon={<BuildingIcon className="size-5" />}
         />
       </div>
+
+      {viewSwitch}
 
       {/* Enhanced Data Toolbar with 12 Stages Filter - Sticky Toolbar */}
       <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-md py-1">
@@ -1331,7 +1446,7 @@ export function AgenciesPage() {
           isOpen={Boolean(viewingAgency)}
           onClose={() => setViewingAgency(null)}
           title={viewingAgency.name}
-          subtitle={`Proprietor: ${viewingAgency.ownerName || viewingAgency.contactPerson} • ${viewingAgency.trade} Trade`}
+          subtitle={`Proprietor: ${viewingAgency.ownerName || viewingAgency.contactPerson} • ${agencyTrades(viewingAgency).join(', ')}`}
           size="half"
           footer={
             <>
@@ -1517,7 +1632,7 @@ export function AgenciesPage() {
                   </h4>
                   <div className="divide-y divide-border/70 text-xs">
                     {renderModalRow(
-                      'Total Workers',
+                      'Total Employees',
                       `${viewingAgency.teamSize || 8} on roll`
                     )}
                     {renderModalRow(
@@ -1553,6 +1668,11 @@ export function AgenciesPage() {
                         {viewingAgency.gstin || 'Unregistered / Composite'}
                       </span>
                     )}
+                    {viewingAgency.aadhaar &&
+                      renderModalRow(
+                        'Aadhaar Number',
+                        <span className="font-mono">{viewingAgency.aadhaar.replace(/(.{4})(?=.)/g, '$1 ')}</span>
+                      )}
                     {viewingAgency.pan &&
                       renderModalRow(
                         'Business PAN',
@@ -1598,7 +1718,7 @@ export function AgenciesPage() {
           isOpen={Boolean(stagesModalAgency)}
           onClose={() => setStagesModalAgency(null)}
           title={`Work Stages: ${stagesModalAgency.name}`}
-          subtitle={`${stagesModalAgency.trade} Trade • ${stagesModalAgency.stages?.length || 0} stages assigned`}
+          subtitle={`${agencyTrades(stagesModalAgency).join(', ')} • ${stagesModalAgency.stages?.length || 0} stages assigned`}
           size="sm"
           footer={
             <Button variant="outline" size="sm" onClick={() => setStagesModalAgency(null)}>

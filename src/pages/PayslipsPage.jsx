@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { useEscapeToClose } from '../hooks/useEscape';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -66,6 +67,20 @@ import MoneyInput from '../components/ui/MoneyInput';
 import NumberInput from '../components/ui/NumberInput';
 import StepperInput from '../components/ui/StepperInput';
 import Input from '../components/ui/Input';
+
+// ---- payroll run date ranges (YYYY-MM-DD strings, worked out in UTC so time zones never shift a day)
+const toUtc = (iso) => new Date(`${iso}T00:00:00Z`);
+const fromUtc = (d) => d.toISOString().slice(0, 10);
+const addDays = (iso, n) => { const d = toUtc(iso); d.setUTCDate(d.getUTCDate() + n); return fromUtc(d); };
+const addMonths = (iso, n) => { const d = toUtc(iso); d.setUTCMonth(d.getUTCMonth() + n); return fromUtc(d); };
+const rangeLength = (from, to) => Math.round((toUtc(to) - toUtc(from)) / 86400000) + 1;
+/** [first day, last day] a run covers: its date range, or (older runs) its calendar month. */
+const cycleSpan = (c) => {
+  if (c.startDate && c.endDate) return [c.startDate, c.endDate];
+  if (!/^\d{4}-\d{2}$/.test(c.monthKey || '')) return null;
+  const first = `${c.monthKey}-01`;
+  return [first, addDays(addMonths(first, 1), -1)];
+};
 
 export function PayslipsPage() {
   const toast = useToast();
@@ -161,7 +176,8 @@ export function PayslipsPage() {
         if (active) toastRef.current.error(err?.message || 'Failed to load payroll data');
       }
     })();
-    return () => {
+  
+  return () => {
       active = false;
     };
   }, []);
@@ -173,10 +189,17 @@ export function PayslipsPage() {
   // Generate Run Modal State (Screenshot 2)
   const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
   const [generatePeriod, setGeneratePeriod] = useState('November, 2026');
+  // the days the new run pays for (YYYY-MM-DD); picking a month fills its first and last day
+  const [genFrom, setGenFrom] = useState('');
+  const [genTo, setGenTo] = useState('');
   const [isPeriodPickerOpen, setIsPeriodPickerOpen] = useState(false);
   const [periodPickerView, setPeriodPickerView] = useState('months');
   const [pickerYear, setPickerYear] = useState(() => Number(generatePeriod.match(/\d{4}/)?.[0]) || new Date().getFullYear());
   const periodPickerRef = useRef(null);
+  useEscapeToClose(isPeriodPickerOpen, () => {
+    setIsPeriodPickerOpen(false);
+    setPeriodPickerView('months');
+  });
 
   useEffect(() => {
     if (!isPeriodPickerOpen) return;
@@ -202,6 +225,7 @@ export function PayslipsPage() {
     conveyance: '',
     specialAllowance: '',
     overtimeRate: '',
+    shiftRate: '',
     pfEnabled: true,
     pfRate: 12,
     esicEnabled: true,
@@ -224,6 +248,7 @@ export function PayslipsPage() {
 
   // Cycle breakdown row-action state
   const [openMenuEmpId, setOpenMenuEmpId] = useState(null);
+  useEscapeToClose(Boolean(openMenuEmpId), () => setOpenMenuEmpId(null));
   const [menuAnchor, setMenuAnchor] = useState(null);
   const rowActionMenuRef = useRef(null);
   const [editingEmployee, setEditingEmployee] = useState(null);
@@ -278,10 +303,30 @@ export function PayslipsPage() {
   }, [openMenuEmpId]);
 
   // Check if the selected period has already been generated
-  const isPeriodAlreadyGenerated = useMemo(() => {
-    const norm = normalizePeriod(generatePeriod);
-    return cycles.some((c) => normalizePeriod(c.period) === norm);
-  }, [cycles, generatePeriod]);
+  // what is wrong with the chosen dates, or '' when the run can be generated
+  const rangeProblem = useMemo(() => {
+    if (!genFrom || !genTo) return 'Choose the first and last day of the run.';
+    if (genTo < genFrom) return 'The last day must be on or after the first day.';
+    for (const c of cycles) {
+      const span = cycleSpan(c);
+      if (!span) continue;
+      if (span[0] <= genTo && genFrom <= span[1]) return `These dates overlap the run "${c.period}".`;
+    }
+    return '';
+  }, [cycles, genFrom, genTo]);
+  const isPeriodAlreadyGenerated = Boolean(rangeProblem);
+
+  /** Opens the form with the next range filled in: the day after the latest run, for one month. */
+  const openGenerateModal = () => {
+    const ends = cycles.map((c) => cycleSpan(c)?.[1]).filter(Boolean).sort();
+    const start = ends.length ? addDays(ends[ends.length - 1], 1) : `${new Date().toISOString().slice(0, 7)}-01`;
+    setGenFrom(start);
+    const end = addDays(addMonths(start, 1), -1);
+    setGenTo(rangeLength(start, end) > 31 ? addDays(start, 30) : end);
+    setGeneratePeriod(`${payrollMonths[Number(start.slice(5, 7)) - 1]}, ${start.slice(0, 4)}`);
+    setIsPeriodPickerOpen(false);
+    setIsGenerateModalOpen(true);
+  };
 
   const selectedPeriodMonth = generatePeriod.split(',')[0].trim();
   const selectedPeriodYear = Number(generatePeriod.match(/\d{4}/)?.[0]);
@@ -301,6 +346,9 @@ export function PayslipsPage() {
 
   const handlePickMonth = (month) => {
     setGeneratePeriod(`${month}, ${pickerYear}`);
+    const m = String(payrollMonths.indexOf(month) + 1).padStart(2, '0');
+    setGenFrom(`${pickerYear}-${m}-01`);
+    setGenTo(addDays(addMonths(`${pickerYear}-${m}-01`, 1), -1));
     setIsPeriodPickerOpen(false);
     setPeriodPickerView('months');
   };
@@ -309,13 +357,13 @@ export function PayslipsPage() {
   const handleGenerateRun = async (e) => {
     e.preventDefault();
 
-    if (isPeriodAlreadyGenerated) {
-      toast.error(`Payroll run for ${generatePeriod} has already been generated!`);
+    if (rangeProblem) {
+      toast.error(rangeProblem);
       return;
     }
 
     try {
-      const created = await payrollService.createCycle({ period: generatePeriod });
+      const created = await payrollService.createCycle({ startDate: genFrom, endDate: genTo });
       if (!created) throw new Error('Failed to create payroll run');
       const rows = await refreshCycles();
       setCycles(upsertById(rows, created));
@@ -380,11 +428,17 @@ export function PayslipsPage() {
       toast.error('Please enter a structure template name');
       return;
     }
-    const ctc = parseFloat(templateForm.ctc) || 0;
-    const basic = templateForm.basic || Math.round(ctc * 0.5);
-    const hra = templateForm.hra || Math.round(basic * 0.4);
-    const conveyance = templateForm.conveyance || Math.round(ctc * 0.1);
-    const specialAllowance = templateForm.specialAllowance || Math.max(0, ctc - basic - hra - conveyance);
+    // Shift / Daily: only a rate per day and an overtime rate per hour; nothing monthly, no PF / ESIC / PT
+    const isShift = templateForm.payModel === 'Shift / Daily';
+    if (isShift && !(parseFloat(templateForm.shiftRate) > 0)) {
+      toast.error('Enter the rate per day (shift)');
+      return;
+    }
+    const ctc = isShift ? 0 : parseFloat(templateForm.ctc) || 0;
+    const basic = isShift ? 0 : templateForm.basic || Math.round(ctc * 0.5);
+    const hra = isShift ? 0 : templateForm.hra || Math.round(basic * 0.4);
+    const conveyance = isShift ? 0 : templateForm.conveyance || Math.round(ctc * 0.1);
+    const specialAllowance = isShift ? 0 : templateForm.specialAllowance || Math.max(0, ctc - basic - hra - conveyance);
 
     const newStruct = {
       id: `str-${Date.now()}`,
@@ -397,15 +451,16 @@ export function PayslipsPage() {
       conveyance,
       specialAllowance,
       overtimeRate: parseFloat(templateForm.overtimeRate) || 0,
-      pfEnabled: templateForm.pfEnabled,
+      shiftRate: isShift ? parseFloat(templateForm.shiftRate) || 0 : 0,
+      pfEnabled: isShift ? false : templateForm.pfEnabled,
       pfRate: templateForm.pfRate,
-      esicEnabled: templateForm.esicEnabled,
+      esicEnabled: isShift ? false : templateForm.esicEnabled,
       esicRate: templateForm.esicRate,
       esicThreshold: templateForm.esicThreshold,
-      ptEnabled: templateForm.ptEnabled,
+      ptEnabled: isShift ? false : templateForm.ptEnabled,
       ptAmount: templateForm.ptAmount,
-      tdsAmount: parseFloat(templateForm.tdsAmount) || 0,
-      lwfEnabled: templateForm.lwfEnabled,
+      tdsAmount: isShift ? 0 : parseFloat(templateForm.tdsAmount) || 0,
+      lwfEnabled: isShift ? false : templateForm.lwfEnabled,
     };
 
     try {
@@ -425,6 +480,7 @@ export function PayslipsPage() {
         conveyance: '',
         specialAllowance: '',
         overtimeRate: '',
+        shiftRate: '',
         pfEnabled: true,
         pfRate: 12,
         esicEnabled: true,
@@ -456,7 +512,6 @@ export function PayslipsPage() {
       />
     );
   }
-
   return (
     <div className="space-y-5 pb-16 animate-in fade-in duration-200">
       <Tabs
@@ -484,7 +539,7 @@ export function PayslipsPage() {
                 variant="primary"
                 size="sm"
                 leadingIcon="plus"
-                onClick={() => setIsGenerateModalOpen(true)}
+                onClick={openGenerateModal}
               >
                 Generate
               </Button>
@@ -616,9 +671,9 @@ export function PayslipsPage() {
                       type="button"
                       onClick={() => {
                         setSelectedEmployee(null);
-                        setShowPayslip(false);
-                        setSelectedStaffSlip(null);
-                        setViewingCycle(cycle);
+                      setShowPayslip(false);
+                      setSelectedStaffSlip(null);
+                      setViewingCycle(cycle);
                       }}
                       className="size-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                       title="View details"
@@ -711,9 +766,17 @@ export function PayslipsPage() {
               {
                 key: 'ctc',
                 header: 'CTC',
-                render: (str) => (
-                  <span className="font-mono font-semibold text-foreground">{formatCurrency(str.ctc)}</span>
-                ),
+                render: (str) =>
+                  str.payModel === 'Shift / Daily' || str.payModel === 'Per Day' ? (
+                    <span className="font-mono font-semibold text-foreground">
+                      {formatCurrency(str.shiftRate)} / day
+                      {Number(str.overtimeRate) > 0 && (
+                        <span className="block text-[10px] font-normal text-muted-foreground">OT {formatCurrency(str.overtimeRate)} / hr</span>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="font-mono font-semibold text-foreground">{formatCurrency(str.ctc)}</span>
+                  ),
               },
               {
                 key: 'basic',
@@ -1089,7 +1152,7 @@ export function PayslipsPage() {
           <form onSubmit={handleGenerateRun} className="space-y-4">
             <div className="space-y-1.5">
               <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Pay Period
+                Fill a whole month
               </label>
               <div className="relative" ref={periodPickerRef}>
                 <button
@@ -1099,14 +1162,12 @@ export function PayslipsPage() {
                   aria-expanded={isPeriodPickerOpen}
                   className={cn(
                     "w-full flex items-center justify-between gap-2 px-3 py-2 border rounded-lg bg-background text-foreground text-xs font-medium focus:ring-1 focus:outline-none cursor-pointer text-left",
-                    isPeriodAlreadyGenerated
-                      ? "border-destructive focus:ring-destructive"
-                      : "border-border focus:ring-primary"
+                    "border-border focus:ring-primary"
                   )}
                 >
                   <span className="flex items-center gap-2">
                     <CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
-                    <span>{generatePeriod}</span>
+                    <span>{generatePeriod.replace(',', '')}</span>
                   </span>
                   <ChevronDownIcon className={cn("size-4 shrink-0 text-muted-foreground transition-transform", isPeriodPickerOpen && "rotate-180")} />
                 </button>
@@ -1199,20 +1260,27 @@ export function PayslipsPage() {
               </div>
             </div>
 
-            {/* Error Message when period is already generated */}
+            {/* The days the run pays for */}
+            <div className="grid grid-cols-2 gap-3">
+              <Input label="From" type="date" required value={genFrom} onChange={(e) => setGenFrom(e.target.value || '')} />
+              <Input label="To" type="date" required value={genTo} onChange={(e) => setGenTo(e.target.value || '')} />
+            </div>
+            {genFrom && genTo && genTo >= genFrom && (
+              <p className="-mt-1 text-[11px] text-muted-foreground">{rangeLength(genFrom, genTo)} days in this run</p>
+            )}
+
+            {/* Why these dates cannot be used */}
             {isPeriodAlreadyGenerated ? (
               <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs space-y-1 animate-in fade-in duration-200">
                 <div className="font-semibold flex items-center gap-1.5">
                   <XCircleIcon className="size-4 shrink-0 text-destructive" />
-                  <span>Payroll run already generated</span>
+                  <span>These dates can't be used</span>
                 </div>
-                <p className="text-[11px] text-destructive/90 leading-normal">
-                  A payroll plan for <strong>{generatePeriod}</strong> has already been generated. You cannot create a duplicate run for the same month.
-                </p>
+                <p className="text-[11px] text-destructive/90 leading-normal">{rangeProblem}</p>
               </div>
             ) : (
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Creates a draft run listing every staff member who has a salary. Open it and click Calculate to work out pay from attendance, leave and salary advances.
+                Creates a draft run for these days listing every staff member who has a salary. Open it and click Calculate to work out pay from attendance, leave and salary advances. Working days with no check-in and nothing marked are not paid until the attendance is logged.
               </p>
             )}
 
@@ -1230,7 +1298,7 @@ export function PayslipsPage() {
                 {isPeriodAlreadyGenerated ? (
                   <>
                     <XCircleIcon className="size-3.5" />
-                    <span>Payroll Already Generated</span>
+                    <span>Choose other dates</span>
                   </>
                 ) : (
                   <>
@@ -1308,6 +1376,35 @@ export function PayslipsPage() {
               </div>
             </div>
 
+            {templateForm.payModel === 'Shift / Daily' ? (
+              <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
+                <p className="text-[10px] text-muted-foreground">
+                  Paid for each day (shift) worked, from attendance. A half day is paid half. Overtime hours are paid at the hourly rate. No monthly CTC, PF, ESIC or PT.
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Shift rate / day (₹)</label>
+                    <MoneyInput
+                      required
+                      min="1"
+                      value={templateForm.shiftRate}
+                      onChange={(e) => setTemplateForm({ ...templateForm, shiftRate: numericOnChange(e.target.value, parseFloat) })}
+                      className="w-full"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Overtime rate / hour (₹)</label>
+                    <MoneyInput
+                      min="0"
+                      value={templateForm.overtimeRate}
+                      onChange={(e) => setTemplateForm({ ...templateForm, overtimeRate: numericOnChange(e.target.value, parseFloat) })}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : (
+            <>
             {/* CTC */}
             <div className="space-y-1">
               <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -1493,6 +1590,8 @@ export function PayslipsPage() {
                 </div>
               </div>
             </div>
+            </>
+            )}
 
             <div className="pt-3 border-t border-border flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setIsNewTemplateOpen(false)}>

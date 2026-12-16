@@ -31,10 +31,11 @@ function getStoredAgencies() {
             baseRate: a.baseRate || mock?.baseRate || 50,
             gstin: a.gstin || mock?.gstin || '',
             pan: a.pan || mock?.pan || '',
+            aadhaar: a.aadhaar || '',
             paymentTerms: a.paymentTerms || mock?.paymentTerms || 'Weekly Running Bill',
             bankDetails: a.bankDetails || mock?.bankDetails || '',
             activeProjects: a.activeProjects || mock?.activeProjects || [],
-            rating: a.rating !== undefined ? a.rating : (mock?.rating || 4.8),
+            rating: a.rating !== undefined && a.rating !== null ? a.rating : (mock?.rating || 0),
             notes: a.notes || mock?.notes || '',
             establishedYear: a.establishedYear || mock?.establishedYear || 2018,
             stages: a.stages && a.stages.length > 0 ? a.stages : (mock?.stages || []),
@@ -93,7 +94,7 @@ const mockAgencyService = {
         id: `a${Date.now()}`,
         createdAt: new Date().toISOString(),
         activeProjects: [],
-        rating: 4.8,
+        rating: 0, // new agencies are not rated
         status: 'active',
         skills: [],
         stages: [],
@@ -154,8 +155,9 @@ const mockAgencyService = {
 
 const AGENCY_URL = '/agencies/agencies/';
 const AGENCY_FIELDS = [
-  'name', 'trade', 'ownerName', 'contactPerson', 'phone', 'alternatePhone', 'email', 'address', 'city', 'pincode',
+  'name', 'kind', 'trade', 'ownerName', 'contactPerson', 'phone', 'alternatePhone', 'email', 'address', 'city', 'pincode',
   'skills', 'stages', 'additionalTrades', 'teamSize', 'rateUnit', 'baseRate', 'paymentTerms', 'gstin', 'pan',
+  'aadhaar',
   'bankDetails', 'status', 'establishedYear', 'notes', 'rating',
 ];
 

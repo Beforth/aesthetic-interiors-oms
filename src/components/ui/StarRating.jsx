@@ -30,7 +30,7 @@ export function StarRating({
   const sizeClasses = {
     xs: 'size-3',
     sm: 'size-3.5',
-    md: 'size-4.5',
+    md: 'size-[18px]', // Tailwind 3 has no size-4.5
     lg: 'size-6',
   };
 

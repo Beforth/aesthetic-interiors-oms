@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { projectService } from '../services/projectService';
 import { clientService } from '../services/clientService';
 import { userService } from '../services/userService';
+import { agencyService } from '../services/agencyService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { ROLE_LABELS } from '../config/roles';
@@ -21,29 +22,33 @@ import {
   ArrowLeftIcon,
   CalendarIcon,
   CheckIcon,
-  RefreshIcon,
+  EyeIcon,
   TrashIcon,
   PlusIcon,
   ChevronDownIcon,
 } from '../components/ui/icons';
 import DateInput from '../components/ui/DateInput';
 import MoneyInput from '../components/ui/MoneyInput';
-import NumberInput from '../components/ui/NumberInput';
+import ProjectContactsFields, { cleanContacts, validateContacts, hasContactErrors } from '../components/domain/ProjectContactsFields';
+import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import SelectField from '../components/ui/SelectField';
+import StageAgencyDetails from '../components/domain/StageAgencyDetails';
+import { agenciesForStage } from '../utils/agencyTrades';
 
 // 12 SRS Interior Fit-Out Stages in strict sequential order (number prefixes removed per request)
 const INITIAL_SRS_PHASES = [
-  { id: 'stg_1', name: 'Cleaning', startDate: '', endDate: '', plannedHours: 24 },
-  { id: 'stg_2', name: 'Ceiling', startDate: '', endDate: '', plannedHours: 48 },
-  { id: 'stg_3', name: 'Carpenter', startDate: '', endDate: '', plannedHours: 72 },
-  { id: 'stg_4', name: 'Tiles', startDate: '', endDate: '', plannedHours: 48 },
-  { id: 'stg_5', name: 'Plumbing', startDate: '', endDate: '', plannedHours: 40 },
-  { id: 'stg_6', name: 'Electrical', startDate: '', endDate: '', plannedHours: 48 },
-  { id: 'stg_7', name: 'Glass Agencies', startDate: '', endDate: '', plannedHours: 32 },
-  { id: 'stg_8', name: 'Finishing (Wallpaper & Soft)', startDate: '', endDate: '', plannedHours: 40 },
-  { id: 'stg_9', name: 'Fabrication', startDate: '', endDate: '', plannedHours: 48 },
-  { id: 'stg_10', name: 'Civil Work', startDate: '', endDate: '', plannedHours: 60 },
-  { id: 'stg_11', name: 'Artistic Work', startDate: '', endDate: '', plannedHours: 36 },
-  { id: 'stg_12', name: 'Painter', startDate: '', endDate: '', plannedHours: 48 },
+  { id: 'stg_1', name: 'Cleaning', startDate: '', endDate: '' },
+  { id: 'stg_2', name: 'Ceiling', startDate: '', endDate: '' },
+  { id: 'stg_3', name: 'Carpenter', startDate: '', endDate: '' },
+  { id: 'stg_4', name: 'Tiles', startDate: '', endDate: '' },
+  { id: 'stg_5', name: 'Plumbing', startDate: '', endDate: '' },
+  { id: 'stg_6', name: 'Electrical', startDate: '', endDate: '' },
+  { id: 'stg_7', name: 'Glass Agencies', startDate: '', endDate: '' },
+  { id: 'stg_8', name: 'Finishing (Wallpaper & Soft)', startDate: '', endDate: '' },
+  { id: 'stg_9', name: 'Fabrication', startDate: '', endDate: '' },
+  { id: 'stg_10', name: 'Civil Work', startDate: '', endDate: '' },
+  { id: 'stg_11', name: 'Artistic Work', startDate: '', endDate: '' },
+  { id: 'stg_12', name: 'Painter', startDate: '', endDate: '' },
 ];
 
 export default function NewProjectPage() {
@@ -53,6 +58,8 @@ export default function NewProjectPage() {
 
   const { user, role, hasPermission } = useAuth();
   const toast = useToast();
+
+  const canSetPayment = Boolean(hasPermission && hasPermission('payments.labour.manage'));
 
   const isManagerOrAdmin =
     role === 'owner' ||
@@ -78,6 +85,12 @@ export default function NewProjectPage() {
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [agencies, setAgencies] = useState([]);
+  const [viewingPhase, setViewingPhase] = useState(null);
+
+  const [contacts, setContacts] = useState([]);
+  const [contactErrors, setContactErrors] = useState([]);
+
   // Existing Project & Delete Modal States
   const [existingProject, setExistingProject] = useState(null);
   const [allProjects, setAllProjects] = useState([]);
@@ -94,12 +107,14 @@ export default function NewProjectPage() {
     let isMounted = true;
     async function loadData() {
       try {
-        const [loadedClients, loadedUsers, loadedProjects] = await Promise.all([
+        const [loadedClients, loadedUsers, loadedProjects, loadedAgencies] = await Promise.all([
           clientService.getAllClients(user),
           userService.getAllUsers(user),
           projectService.getAllProjects(user),
+          agencyService.getAllAgencies().catch(() => []),
         ]);
         if (!isMounted) return;
+        setAgencies(loadedAgencies || []);
         setClients(loadedClients || []);
         setUsers(loadedUsers || []);
         setAllProjects(loadedProjects || []);
@@ -113,13 +128,14 @@ export default function NewProjectPage() {
             setFormData({
               name: found.name || '',
               description: found.description || '',
-              contact: found.clientContact || found.clientId || '',
+              contact: sanitizePhone(found.clientContact),
               siteAddress: found.siteAddress || '',
               totalCost: found.totalCost || found.budget || '',
               startDate: found.startDate || '',
               endDate: found.endDate || '',
               projectLead: found.projectLead || '',
             });
+            setContacts(found.contacts || []);
             if (found.stages && found.stages.length > 0) {
               setPhases(
                 found.stages.map((s, idx) => ({
@@ -127,11 +143,10 @@ export default function NewProjectPage() {
                   name: s.name,
                   startDate: s.startDate || '',
                   endDate: s.endDate || '',
-                  plannedHours: s.plannedHours || 40,
                 }))
               );
             }
-            const members = [...(found.supervisors || []), ...(found.workers || [])];
+            const members = [...(found.supervisors || []), ...(found.employees || [])];
             setSelectedMemberIds(members);
           }
         }
@@ -189,6 +204,9 @@ export default function NewProjectPage() {
     }
   };
 
+  // Clients are not staff: they can neither lead a project nor work on it
+  const staff = users.filter((u) => u.role !== 'client');
+
   // Toggle Team Member selection
   const handleToggleMember = (uid) => {
     setSelectedMemberIds((prev) =>
@@ -214,7 +232,6 @@ export default function NewProjectPage() {
         name: `Custom Phase ${prev.length + 1}`,
         startDate: '',
         endDate: '',
-        plannedHours: 40,
       },
     ]);
   };
@@ -223,81 +240,6 @@ export default function NewProjectPage() {
   const handleRemovePhase = (index) => {
     setPhases((prev) => prev.filter((_, idx) => idx !== index));
   };
-
-  // Spread dates across project dates
-  const handleSpreadDates = () => {
-    if (!formData.startDate || !formData.endDate) {
-      toast.warning('Please set both Start Date and End Date in the Duration section first.');
-      return;
-    }
-
-    const [sY, sM, sD] = formData.startDate.split('-').map(Number);
-    const [eY, eM, eD] = formData.endDate.split('-').map(Number);
-    const startUtc = new Date(Date.UTC(sY, sM - 1, sD));
-    const endUtc = new Date(Date.UTC(eY, eM - 1, eD));
-    const diffMs = endUtc.getTime() - startUtc.getTime();
-    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-
-    if (diffDays < 0) {
-      toast.error('Project End Date must be on or after Start Date to calculate phases.');
-      return;
-    }
-
-    if (phases.length === 0) return;
-
-    const numPhases = phases.length;
-
-    const toYMD = (date) => {
-      const y = date.getUTCFullYear();
-      const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-      const d = String(date.getUTCDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    };
-
-    const addDays = (baseUtc, days) => {
-      const res = new Date(baseUtc.getTime());
-      res.setUTCDate(res.getUTCDate() + days);
-      return res;
-    };
-
-    const updated = phases.map((phase, idx) => {
-      const startOffset = Math.round((idx * diffDays) / numPhases);
-      const endOffset = idx === numPhases - 1
-        ? diffDays
-        : Math.round(((idx + 1) * diffDays) / numPhases);
-
-      const pStart = addDays(startUtc, startOffset);
-      const pEnd = addDays(startUtc, endOffset);
-
-      return {
-        ...phase,
-        startDate: toYMD(pStart),
-        endDate: toYMD(pEnd),
-      };
-    });
-
-    setPhases(updated);
-    toast.success(`Sequentially distributed ${phases.length} phases across project duration.`);
-  };
-
-  const hasSpreadDates = useMemo(() => {
-    return phases.some((p) => Boolean(p.startDate || p.endDate));
-  }, [phases]);
-
-  const handleClearSpreadDates = () => {
-    setPhases((prev) =>
-      prev.map((p) => ({
-        ...p,
-        startDate: '',
-        endDate: '',
-      }))
-    );
-    toast.info('All spread phase dates cleared.');
-  };
-
-  const totalPlannedHours = useMemo(() => {
-    return phases.reduce((acc, p) => acc + (Number(p.plannedHours) || 0), 0);
-  }, [phases]);
 
   // Submit Handler
   const handleSubmit = async (e) => {
@@ -316,6 +258,10 @@ export default function NewProjectPage() {
     if (formData.startDate && formData.endDate && new Date(formData.endDate) < new Date(formData.startDate)) {
       validationErrors.endDate = 'End date cannot be earlier than start date';
     }
+
+    const rowErrors = validateContacts(contacts);
+    setContactErrors(rowErrors);
+    if (hasContactErrors(rowErrors)) validationErrors.contacts = 'Check the other contact persons';
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
@@ -341,8 +287,8 @@ export default function NewProjectPage() {
         .filter((u) => u.role === 'supervisor' || u.role === 'manager' || u.role === 'owner')
         .map((u) => u.id);
 
-      const workers = selectedUsers
-        .filter((u) => u.role === 'worker')
+      const employees = selectedUsers
+        .filter((u) => u.role === 'employee')
         .map((u) => u.id);
 
       const formattedStages = phases.map((p, idx) => ({
@@ -351,18 +297,34 @@ export default function NewProjectPage() {
         name: p.name,
         startDate: p.startDate || formData.startDate || '',
         endDate: p.endDate || formData.endDate || '',
-        plannedHours: Number(p.plannedHours) || 0,
         status: existingProject?.stages?.[idx]?.status || 'not started',
-        agencyId: existingProject?.stages?.[idx]?.agencyId || null,
-        agencyName: existingProject?.stages?.[idx]?.agencyName || 'Unallocated',
+        ...(existingProject
+          ? {
+              agencyId: existingProject.stages?.[idx]?.agencyId || null,
+              agencyName: existingProject.stages?.[idx]?.agencyName || 'Unallocated',
+            }
+          : {
+              agencyId: p.agencyId && p.agencyId !== 'internal' ? p.agencyId : null,
+              agencyName:
+                p.agencyId === 'internal'
+                  ? 'Internal Site Crew'
+                  : agencies.find((a) => String(a.id) === String(p.agencyId))?.name || 'Unallocated',
+              agencyAmount: canSetPayment ? p.agencyAmount || '' : '',
+            }),
       }));
 
       const payload = {
         name: formData.name.trim(),
         description: formData.description.trim(),
-        clientId: formData.contact.trim(),
-        clientName: formData.contact.trim(),
-        clientContact: formData.contact.trim(),
+        // an unchanged number leaves the project's client as it is
+        ...(existingProject && formData.contact === sanitizePhone(existingProject.clientContact)
+          ? {}
+          : {
+              clientId: formData.contact.trim(),
+              clientName: formData.contact.trim(),
+              clientContact: formData.contact.trim(),
+            }),
+        contacts: cleanContacts(contacts),
         clientEmail: existingProject?.clientEmail || '',
         siteAddress: formData.siteAddress.trim(),
         startDate: formData.startDate || '2026-10-20',
@@ -370,7 +332,7 @@ export default function NewProjectPage() {
         totalCost: Number(formData.totalCost) || 0,
         projectLead: formData.projectLead || null,
         supervisors,
-        workers,
+        employees,
         stages: formattedStages,
       };
 
@@ -379,6 +341,7 @@ export default function NewProjectPage() {
         toast.success(`Project "${formData.name.trim()}" updated successfully.`);
       } else {
         await projectService.createProject(payload);
+        clearDraft('new-project');
         toast.success(`Project "${formData.name.trim()}" has been created successfully.`);
       }
       navigate('/projects?view=board');
@@ -396,6 +359,7 @@ export default function NewProjectPage() {
       <div>
         <button
           type="button"
+          data-page-back
           onClick={() => navigate('/projects?view=board')}
           className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground mb-2 transition-colors group cursor-pointer"
         >
@@ -413,6 +377,18 @@ export default function NewProjectPage() {
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-6">
+        {!editProjectId && (
+          <FormDraft
+            formKey="new-project"
+            data={{ formData, phases, selectedMemberIds, contacts }}
+            onRestore={(saved) => {
+              setFormData((prev) => ({ ...prev, ...saved.formData }));
+              setPhases(saved.phases);
+              setSelectedMemberIds(saved.selectedMemberIds);
+              setContacts(saved.contacts);
+            }}
+          />
+        )}
         {/* 1. Basics Card */}
         <Card
           title={<span className="text-sm font-semibold text-foreground">Basics</span>}
@@ -458,7 +434,6 @@ export default function NewProjectPage() {
                 maxLength={10}
                 inputMode="numeric"
                 required
-                placeholder="10-digit mobile (e.g. 9845012345)"
                 value={formData.contact}
                 onChange={(e) => {
                   const clean = sanitizePhone(e.target.value);
@@ -482,6 +457,18 @@ export default function NewProjectPage() {
                 onChange={(e) =>
                   setFormData((prev) => ({ ...prev, totalCost: e.target.value }))
                 }
+              />
+            </div>
+
+            <div id="contacts">
+              <ProjectContactsFields
+                contacts={contacts}
+                errors={contactErrors}
+                onChange={(next) => {
+                  setContacts(next);
+                  // once errors are showing, keep them in step with what is typed
+                  if (hasContactErrors(contactErrors)) setContactErrors(validateContacts(next));
+                }}
               />
             </div>
 
@@ -567,7 +554,7 @@ export default function NewProjectPage() {
                 placeholder="No lead yet"
                 options={[
                   { value: '', label: 'No lead yet' },
-                  ...users.map((u) => ({
+                  ...staff.map((u) => ({
                     value: u.id,
                     label: `${u.name} · ${ROLE_LABELS[u.role] || u.role}`,
                   })),
@@ -594,7 +581,7 @@ export default function NewProjectPage() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {(showAllMembers ? users : users.slice(0, 6)).map((member) => {
+                {(showAllMembers ? staff : staff.slice(0, 6)).map((member) => {
                   const isSelected = selectedMemberIds.includes(member.id);
                   const username =
                     member.username ||
@@ -623,7 +610,7 @@ export default function NewProjectPage() {
 
                       <div
                         className={cn(
-                          'size-4.5 rounded-full flex items-center justify-center shrink-0 transition-colors',
+                          'size-[18px] rounded-full flex items-center justify-center shrink-0 transition-colors',
                           isSelected
                             ? 'bg-primary text-primary-foreground'
                             : 'border border-border bg-background'
@@ -636,7 +623,7 @@ export default function NewProjectPage() {
                 })}
               </div>
 
-              {users.length > 6 && (
+              {staff.length > 6 && (
                 <div className="mt-3 text-center">
                   <button
                     type="button"
@@ -646,7 +633,7 @@ export default function NewProjectPage() {
                     <span>
                       {showAllMembers
                         ? 'Show Less'
-                        : `Show More (${users.length - 6} more)`}
+                        : `Show More (${staff.length - 6} more)`}
                     </span>
                     <ChevronDownIcon
                       className={cn(
@@ -664,58 +651,42 @@ export default function NewProjectPage() {
         {/* 4. Schedule Card */}
         <Card
           title={<span className="text-sm font-semibold text-foreground">Schedule</span>}
-          subtitle="Break the project into sequential or overlapping phases. Team members track time against these."
-          headerAction={
-            <div className="flex items-center gap-2">
-              {hasSpreadDates && (
-                <button
-                  type="button"
-                  onClick={handleClearSpreadDates}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-destructive/30 bg-card hover:bg-destructive/10 text-xs font-semibold text-destructive transition-colors cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
-                  data-tooltip="Clear all spread dates"
-                  aria-label="Clear Dates"
-                >
-                  <TrashIcon className="size-3.5 shrink-0" />
-                  <span>Clear Dates</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleSpreadDates}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground transition-colors cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
-              >
-                <RefreshIcon className="size-3.5 shrink-0" />
-                <span>Spread Dates</span>
-              </button>
-            </div>
+          subtitle={
+            existingProject
+              ? 'Break the project into phases and set their dates if you know them.'
+              : 'Break the project into phases. Agency, payment and dates are optional.'
           }
         >
           <div className="space-y-4">
             <div className="rounded-lg border border-border overflow-hidden bg-card">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
+                <table className={cn('w-full text-left border-collapse text-xs', !editProjectId && 'min-w-[860px]')}>
                   <colgroup>
-                    <col className="w-auto sm:w-[38%]" />
-                    <col className="w-40 sm:w-[24%]" />
-                    <col className="w-40 sm:w-[24%]" />
-                    <col className="w-28 sm:w-[14%]" />
-                    <col className="w-10" />
+                    <col />
+                    {!editProjectId && <col className="w-56" />}
+                    {!editProjectId && canSetPayment && <col className="w-36" />}
+                    <col className="w-40" />
+                    <col className="w-40" />
+                    <col className="w-20" />
                   </colgroup>
                   <thead className="bg-muted/40 border-b border-border">
                     <tr>
                       <th className="py-2.5 px-3 font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">
                         PHASE
                       </th>
+                      {!editProjectId && (
+                        <th className="py-2.5 px-3 font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">AGENCY</th>
+                      )}
+                      {!editProjectId && canSetPayment && (
+                        <th className="py-2.5 px-3 font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">PAYMENT (₹)</th>
+                      )}
                       <th className="py-2.5 px-3 font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">
                         STARTS
                       </th>
                       <th className="py-2.5 px-3 font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">
                         ENDS
                       </th>
-                      <th className="py-2.5 px-3 font-semibold text-muted-foreground uppercase tracking-wider text-[11px] text-right">
-                        PLANNED HOURS
-                      </th>
-                      <th className="py-2.5 px-2 w-10"></th>
+                      <th className="py-2.5 px-2"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
@@ -735,6 +706,35 @@ export default function NewProjectPage() {
                             />
                           </div>
                         </td>
+                        {!editProjectId && (
+                          <td className="py-2 px-3">
+                            <SelectField
+                              aria-label={`Agency for ${phase.name}`}
+                              value={phase.agencyId || ''}
+                              onChange={(e) => handleUpdatePhase(idx, 'agencyId', e.target.value)}
+                              className="w-full"
+                            >
+                              <option value="">Not assigned</option>
+                              <option value="internal">Internal Site Crew</option>
+                              {agenciesForStage(agencies, phase.name, phase.agencyId).map((a) => (
+                                <option key={a.id} value={a.id}>{a.name}</option>
+                              ))}
+                              {agenciesForStage(agencies, phase.name, phase.agencyId).length === 0 && (
+                                <option value="none" disabled>No agency has this trade yet</option>
+                              )}
+                            </SelectField>
+                          </td>
+                        )}
+                        {!editProjectId && canSetPayment && (
+                          <td className="py-2 px-3">
+                            <MoneyInput
+                              aria-label={`Payment for ${phase.name}`}
+                              placeholder="Optional"
+                              value={phase.agencyAmount || ''}
+                              onChange={(e) => handleUpdatePhase(idx, 'agencyAmount', e.target.value)}
+                            />
+                          </td>
+                        )}
                         <td className="py-2 px-3">
                           <DateInput
                            
@@ -755,22 +755,18 @@ export default function NewProjectPage() {
                             className="w-full"
                           />
                         </td>
-                        <td className="py-2 px-3">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <NumberInput
-                             
-                              min="0"
-                              value={phase.plannedHours}
-                              onChange={(e) =>
-                                handleUpdatePhase(idx, 'plannedHours', e.target.value)
-                              }
-                              className="w-24"
-                              placeholder="0"
-                            />
-                            <span className="text-[11px] text-muted-foreground font-medium shrink-0">hrs</span>
-                          </div>
-                        </td>
-                        <td className="py-2 px-2 text-center">
+                        <td className="py-2 px-2 text-right whitespace-nowrap">
+                          {!editProjectId && (
+                            <button
+                              type="button"
+                              onClick={() => setViewingPhase(phase)}
+                              className="text-muted-foreground hover:text-primary p-1 rounded transition-colors cursor-pointer"
+                              title="View agency details"
+                              aria-label={`View agency details of ${phase.name}`}
+                            >
+                              <EyeIcon className="size-4" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleRemovePhase(idx)}
@@ -795,12 +791,6 @@ export default function NewProjectPage() {
                   <PlusIcon className="size-3.5 shrink-0" />
                   <span>Add Phase</span>
                 </button>
-                <span className="text-xs text-muted-foreground">
-                  Total Planned:{' '}
-                  <span className="font-semibold text-foreground">
-                    {totalPlannedHours} hrs
-                  </span>
-                </span>
               </div>
             </div>
           </div>
@@ -835,6 +825,18 @@ export default function NewProjectPage() {
           </Button>
         </div>
       </form>
+
+      <StageAgencyDetails
+        stage={
+          viewingPhase && {
+            ...viewingPhase,
+            totalAmount: viewingPhase.agencyAmount ? Number(viewingPhase.agencyAmount) : null,
+          }
+        }
+        agencies={agencies}
+        canSeeMoney={canSetPayment}
+        onClose={() => setViewingPhase(null)}
+      />
 
       {/* Delete Project Modal */}
       <Modal
@@ -879,7 +881,7 @@ export default function NewProjectPage() {
                 <p className="font-semibold">⚠️ Irreversible System Deletion</p>
                 <p>
                   This project will be deleted from everywhere — including all {existingProject.stages?.length || 12} fit-out stages,
-                  associated site tasks, worker punches, DSR daily reports, and client records.
+                  associated site tasks, employee punches, DSR daily reports, and client records.
                 </p>
               </div>
             </div>
