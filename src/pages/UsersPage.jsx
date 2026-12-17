@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../services/apiClient';
 import { userService } from '../services/userService';
@@ -44,8 +44,8 @@ import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Input from '../components/ui/Input';
 import Icon from '../components/ui/Icon';
 import Checkbox from '../components/ui/Checkbox';
-import MoneyInput from '../components/ui/MoneyInput';
-import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import SalaryFields, { salaryToSend } from '../components/domain/SalaryFields';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 // The role editor's checkboxes come straight from the permission catalog in config/permissions.js, grouped by
 // module. That catalog mirrors the backend's list (accounts/defaults.py), so a role can be given exactly the
@@ -78,7 +78,7 @@ export function UsersPage() {
   const canManageUsers = isOwner || hasPermission('users.manage'); // Users tab: add, edit, activate, delete
   const canChangeRoles = isOwner || hasPermission('roles.change'); // create custom roles
   const canManageShifts = isOwner || hasPermission('geofence.manage'); // Shifts tab: named shifts and their timing
-  const canManageSalary = hasPermission('leave.approve'); // whoever runs payroll sets monthly salaries
+  const canManageSalary = hasPermission('payroll.manage'); // whoever runs payroll sets monthly salaries
   const isAdmin = isOwner || canManageUsers;
 
   // The open tab, search, filter and page are kept, so a reload or coming back from a role's page shows the same view.
@@ -124,8 +124,10 @@ export function UsersPage() {
   // Shifts a person can be put on (Settings > Shifts). Empty when none are set up or this admin cannot read them.
   const [shifts, setShifts] = useState([]);
 
-  // The edited person's monthly salary, which payroll uses. Null until read, and for anyone without one (clients).
+  // The salary of the person in the form: { amount, structureId, saved }, '' = from the template. Null until read.
   const [salary, setSalary] = useState(null);
+  const [salaryTemplates, setSalaryTemplates] = useState([]);
+  const salaryRequest = useRef(0);
 
   // View User Modal State
   const [viewingUser, setViewingUser] = useState(null);
@@ -278,7 +280,7 @@ export function UsersPage() {
 
   const handleOpenAdd = () => {
     setEditingUser(null);
-    setSalary(null);
+    loadSalary(null);
     setFormData({
       name: '',
       email: '',
@@ -296,6 +298,9 @@ export function UsersPage() {
     loadShifts();
     setIsModalOpen(true);
   };
+
+  useDraftOpener('new-user', 'Add user', handleOpenAdd);
+  const draftKey = editingUser ? `edit-user-${editingUser.id}` : 'new-user';
 
   const handleOpenEdit = (user) => {
     setEditingUser(user);
@@ -318,21 +323,30 @@ export function UsersPage() {
     setIsModalOpen(true);
   };
 
+  // `user` null = a new person, who starts on their role's template
   const loadSalary = async (user) => {
+    const request = ++salaryRequest.current;
     setSalary(null);
-    if (!canManageSalary || user.role === ROLES.CLIENT) return;
+    if (!canManageSalary) return;
     try {
-      const row = ((await payrollService.getSalaries()) || []).find((r) => String(r.userId) === String(user.id));
-      if (!row) return;
-      const saved = Number(row.monthlySalary) || 0;
-      setSalary({ userId: String(user.id), value: saved ? String(saved) : '', saved, structureId: row.structureId });
+      const [rows, templates] = await Promise.all([user ? payrollService.getSalaries() : [], payrollService.getStructures()]);
+      const row = user && (rows || []).find((r) => String(r.userId) === String(user.id));
+      // a slow reply for someone opened earlier must not show on the person open now
+      if (request !== salaryRequest.current || (user && !row && user.role !== ROLES.CLIENT)) return;
+      const saved = { amount: row?.ownSalary == null ? '' : String(row.ownSalary), structureId: row?.structureId || '' };
+      setSalaryTemplates(templates || []);
+      setSalary({ ...saved, saved });
     } catch (err) {
-      toast.error(err.message || 'Could not read the monthly salary');
+      if (request === salaryRequest.current) toast.error(err.message || 'Could not read the salary');
     }
   };
 
-  // a slow reply for someone opened earlier must not show on the person open now
-  const salaryShown = Boolean(salary && editingUser && salary.userId === String(editingUser.id) && formData.role !== ROLES.CLIENT);
+  const salaryShown = Boolean(salary && formData.role !== ROLES.CLIENT);
+  const salaryChanged = salaryShown && (salary.amount !== salary.saved.amount || salary.structureId !== salary.saved.structureId);
+  const saveSalary = (userId) => {
+    const { amount, structureId } = salaryToSend(salary, salaryTemplates);
+    return payrollService.setSalary(userId, amount, structureId);
+  };
 
   // Read fresh each time the form opens, so a shift added in the Shifts tab is offered straight away.
   const loadShifts = async () => {
@@ -369,7 +383,7 @@ export function UsersPage() {
 
     if (needsShift && !formData.shiftId) errors.shiftId = 'Choose the shift this person works';
 
-    if (salaryShown && !(Number(salary.value || 0) >= 0)) errors.salary = 'Enter an amount of 0 or more';
+    if (salaryShown && !(Number(salary.amount || 0) >= 0)) errors.salary = 'Enter an amount of 0 or more';
 
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -390,23 +404,26 @@ export function UsersPage() {
         const payload = { ...formData, ...shiftFields() };
         if (!payload.password) delete payload.password;
         await userService.updateUser(editingUser.id, payload);
-        if (salaryShown && Number(salary.value || 0) !== salary.saved) {
+        if (salaryChanged) {
           try {
-            await payrollService.setSalary(editingUser.id, Number(salary.value || 0), salary.structureId);
+            await saveSalary(editingUser.id);
           } catch (err) {
             // the profile is saved; stay on the form so the salary can be tried again
             setFormErrors({ salary: err.errors?.monthlySalary?.[0] || err.message || 'Could not save the salary' });
-            toast.error('User details saved, but the monthly salary was not');
+            toast.error('User details saved, but the salary was not');
             fetchUsers();
             return;
           }
         }
         toast.success(`User ${formData.name} updated successfully`);
       } else {
-        await userService.createUser({ ...formData, ...shiftFields() });
-        clearDraft('new-user');
+        const created = await userService.createUser({ ...formData, ...shiftFields() });
+        if (salaryChanged) {
+          await saveSalary(created.id).catch(() => toast.error('User created, but the salary was not saved. Edit the user to set it.'));
+        }
         toast.success(`User ${formData.name} created successfully`);
       }
+      clearDraft(draftKey);
       setIsModalOpen(false);
       fetchUsers();
       loadRoles(); // role user counts changed
@@ -937,13 +954,11 @@ export function UsersPage() {
         }
       >
         <form onSubmit={handleUserSubmit} className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-2">
-          {!editingUser && (
-            <FormDraft
-              formKey="new-user" className="sm:col-span-2"
-              data={formData}
-              onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
-            />
-          )}
+          <FormDraft
+            formKey={draftKey} className="sm:col-span-2"
+            data={formData}
+            onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
+          />
           <Input
             label="Full Name"
             required
@@ -1054,25 +1069,20 @@ export function UsersPage() {
           />
 
           {salaryShown && (
-            <MoneyInput
-              label="Monthly Salary (₹)"
-             
-             
-              min="0"
-             
-             
-              value={salary.value}
-              onChange={(e) => {
-                const value = e.target.value;
-                setSalary((prev) => ({ ...prev, value }));
+            <SalaryFields
+              value={salary}
+              onChange={(next) => {
+                setSalary(next);
                 if (formErrors.salary) setFormErrors((prev) => ({ ...prev, salary: undefined }));
               }}
-              helperText="Used by payroll. 0 leaves them out of pay runs."
+              templates={salaryTemplates}
+              roleKey={formData.role === 'admin' ? 'owner' : formData.role}
+              roleLabel={roleSelectOptions.find((o) => o.value === formData.role)?.label}
               error={formErrors.salary}
             />
           )}
 
-          <div className={salaryShown ? 'sm:col-span-2' : undefined}>
+          <div>
           <Input
             label="Internal Notes"
             leadingIcon="file-text"

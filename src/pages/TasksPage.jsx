@@ -48,7 +48,7 @@ import MobileFilters from '../components/ui/MobileFilters';
 import Pagination from '../components/ui/Pagination';
 import { usePagedRows } from '../hooks/usePagedRows';
 import Textarea from '../components/ui/Textarea';
-import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 const TASK_KANBAN_COLUMNS = [
   { id: 'todo', title: 'To Do', tone: 'default' },
@@ -335,7 +335,6 @@ export function TasksPage() {
         title="Attach photo proof"
         onClick={() => {
           setPhotoTargetTask(t);
-          setPhotoInputUrl('https://images.unsplash.com/photo-1541123437800-1bb1317badc2?w=300');
         }}
       >
         <CameraIcon className="size-3.5" />
@@ -501,6 +500,7 @@ export function TasksPage() {
     });
     setIsModalOpen(true);
   };
+  useDraftOpener('new-task', 'New task', handleOpenCreateModal);
 
   // BefUI Kanban Board Data & Handlers
   const kanbanBoard = useMemo(() => {
@@ -903,7 +903,6 @@ export function TasksPage() {
                         onClick={(e) => {
                           e.stopPropagation();
                           setPhotoTargetTask(t);
-                          setPhotoInputUrl('https://images.unsplash.com/photo-1541123437800-1bb1317badc2?w=300');
                         }}
                       >
                         <CameraIcon className="size-3.5" />

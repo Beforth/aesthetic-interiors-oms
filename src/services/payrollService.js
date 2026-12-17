@@ -36,7 +36,7 @@ const CYCLE_NUMBER_FIELDS = [
 ];
 
 const STRUCTURE_NUMBER_FIELDS = [
-  'ctc', 'basic', 'hra', 'conveyance', 'specialAllowance', 'overtimeRate', 'shiftRate',
+  'ctc', 'basic', 'hra', 'conveyance', 'specialAllowance', 'shiftRate',
   'pfRate', 'esicRate', 'esicThreshold', 'ptAmount', 'tdsAmount',
 ];
 
@@ -81,7 +81,6 @@ export const initialStructures = [
     hra: 12000,
     conveyance: 5000,
     specialAllowance: 8000,
-    overtimeRate: 200,
     pfEnabled: true,
     pfRate: 12,
     esicEnabled: false,
@@ -102,7 +101,6 @@ export const initialStructures = [
     hra: 22000,
     conveyance: 8000,
     specialAllowance: 15000,
-    overtimeRate: 350,
     pfEnabled: true,
     pfRate: 12,
     esicEnabled: false,
@@ -123,7 +121,6 @@ export const initialStructures = [
     hra: 6000,
     conveyance: 2500,
     specialAllowance: 4000,
-    overtimeRate: 150,
     pfEnabled: true,
     pfRate: 12,
     esicEnabled: true,
@@ -144,7 +141,6 @@ export const initialStructures = [
     hra: 35000,
     conveyance: 10000,
     specialAllowance: 30000,
-    overtimeRate: 0,
     pfEnabled: true,
     pfRate: 12,
     esicEnabled: false,
@@ -300,6 +296,12 @@ function normalizeStructure(row) {
     id: toId(source.id) || `str-${Date.now()}`,
     name: source.name ?? '',
     note: source.note ?? '',
+    // everyone in this role is paid on the template; null = only people it is chosen for
+    roleId: source.roleId ?? null,
+    roleKey: source.roleKey ?? null,
+    roleLabel: source.roleLabel ?? null,
+    // a role may have several templates; its default pays everyone in it who has no other template chosen
+    isRoleDefault: asBoolean(source.isRoleDefault ?? false),
     payModel: source.payModel ?? source.pay_model ?? defaults.payModel,
     ctc: asNumber(source.ctc, defaults.ctc),
     basic: asNumber(source.basic, defaults.basic),
@@ -309,7 +311,6 @@ function normalizeStructure(row) {
       source.specialAllowance ?? source.special_allowance,
       defaults.specialAllowance
     ),
-    overtimeRate: asNumber(source.overtimeRate ?? source.overtime_rate, defaults.overtimeRate),
     // Shift / Daily templates: pay per day worked
     shiftRate: asNumber(source.shiftRate ?? source.shift_rate, 0),
     pfEnabled: asBoolean(source.pfEnabled ?? source.pf_enabled ?? defaults.pfEnabled),
@@ -598,6 +599,16 @@ const mockPayrollService = {
     return structure;
   },
 
+  async updateStructure(id, data) {
+    const structure = normalizeStructure({ ...data, id });
+    saveStoredStructures(getStoredStructures().map((row) => (sameId(row.id, id) ? structure : row)));
+    return structure;
+  },
+
+  async getTemplateRoles() {
+    return [];
+  },
+
   async deleteStructure(id) {
     saveStoredStructures(
       getStoredStructures().filter((structure) => !sameId(structure.id, id))
@@ -629,10 +640,13 @@ function toApiCycle(data) {
 
 function toApiStructure(data) {
   const body = pick(data || {}, [
-    'name', 'note', 'payModel', 'ctc', 'basic', 'hra', 'conveyance',
-    'specialAllowance', 'overtimeRate', 'shiftRate', 'pfEnabled', 'pfRate', 'esicEnabled',
-    'esicRate', 'esicThreshold', 'ptEnabled', 'ptAmount', 'tdsAmount', 'lwfEnabled',
+    'name', 'note', 'roleId', 'payModel', 'ctc', 'basic', 'hra', 'conveyance',
+    'specialAllowance', 'shiftRate', 'pfEnabled', 'pfRate', 'esicEnabled',
+    'esicRate', 'esicThreshold', 'ptEnabled', 'ptAmount', 'tdsAmount', 'lwfEnabled', 'isRoleDefault',
   ]);
+  // a role typed by name instead of picked: the server makes it when it does not exist yet
+  if (data?.roleName && String(data.roleName).trim()) body.roleName = String(data.roleName).trim();
+  if ('isRoleDefault' in body) body.isRoleDefault = asBoolean(body.isRoleDefault);
   STRUCTURE_NUMBER_FIELDS.forEach((key) => {
     if (key in body) body[key] = asNumber(body[key]);
   });
@@ -703,6 +717,7 @@ const livePayrollService = {
   },
 
   getSalaries: () => apiClient.get('/payroll/salaries/'),
+  /** `monthlySalary`: null = the template's amount, 0 = left out of payroll. `structureId`: null = the role's template. */
   setSalary: (userId, monthlySalary, structureId) =>
     apiClient.put(`/payroll/salaries/${userId}/`, {
       monthlySalary,
@@ -716,6 +731,13 @@ const livePayrollService = {
   async createStructure(data) {
     return normalizeStructure(await apiClient.post(STRUCTURES_URL, toApiStructure(data)));
   },
+
+  async updateStructure(id, data) {
+    return normalizeStructure(await apiClient.patch(`${STRUCTURES_URL}${id}/`, toApiStructure(data)));
+  },
+
+  /** Staff roles: { id, key, label, people, structureId, structureName }. */
+  getTemplateRoles: () => apiClient.get(`${STRUCTURES_URL}roles/`),
 
   async deleteStructure(id) {
     await apiClient.delete(`${STRUCTURES_URL}${id}/`);

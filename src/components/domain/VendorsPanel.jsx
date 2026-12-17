@@ -17,6 +17,7 @@ import SearchInput from '../ui/SearchInput';
 import Spinner from '../ui/Spinner';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { EditIcon, TrashIcon, PhoneIcon, MailIcon, MapPinIcon } from '../ui/icons';
+import FormDraft, { clearDraft, useDraftOpener } from './FormDraft';
 
 /**
  * Agencies → Vendors: the shops and suppliers who sell material to the sites.
@@ -63,6 +64,7 @@ function VendorForm({ isOpen, editing, onClose, onSaved }) {
     setForm(editing ? { ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, editing[k] ?? EMPTY[k]])) } : EMPTY);
   }, [isOpen, editing]);
 
+  const draftKey = editing ? `edit-vendor-${editing.id}` : 'new-vendor';
   const save = async () => {
     if (!form.name.trim()) return toast.error('Enter the vendor name.');
     if (form.phone && !/^[0-9+\-\s]{7,20}$/.test(form.phone.trim())) return toast.error('Enter a valid phone number.');
@@ -71,6 +73,7 @@ function VendorForm({ isOpen, editing, onClose, onSaved }) {
       const body = { ...form, name: form.name.trim(), kind: 'vendor', ownerName: form.contactPerson };
       if (editing) await agencyService.updateAgency(editing.id, body);
       else await agencyService.createAgency(body);
+      clearDraft(draftKey);
       toast.success(editing ? `${body.name} updated` : `${body.name} added to vendors`);
       onSaved();
       onClose();
@@ -100,6 +103,7 @@ function VendorForm({ isOpen, editing, onClose, onSaved }) {
       }
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <FormDraft formKey={draftKey} className="sm:col-span-2" data={form} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
         <Input label="Vendor name" value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Shree Plywood Traders" autoFocus />
         <Input label="What they supply" value={form.trade} onChange={(e) => set({ trade: e.target.value })} placeholder="e.g. Plywood, hardware" />
         <Input label="Contact person" value={form.contactPerson} onChange={(e) => set({ contactPerson: e.target.value })} />
@@ -254,6 +258,7 @@ export function VendorsPanel() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [form, setForm] = useState(null); // { editing: vendor | null }
+  useDraftOpener('new-vendor', 'Add vendor', () => setForm({ editing: null }));
   const [viewing, setViewing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);

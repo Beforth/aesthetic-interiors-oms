@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useWorkTabsOpen } from '../context/TabVisibleContext';
+import { NavDot, useTabDots } from '../context/TabDotsContext';
 import { getNavigationForUser } from '../config/navigation';
 import { ROLE_LABELS } from '../config/roles';
 import Icon from '../components/ui/Icon';
@@ -64,6 +65,7 @@ export function AppHomePage() {
   const navigate = useNavigate();
   const workTabs = useWorkTabsOpen();
   const apps = useApps(hasPermission);
+  const dots = useTabDots();
   const areaRef = useRef(null);
   const probeRef = useRef(null);
   const maxHeight = useSpaceAboveRoom(areaRef, probeRef, [apps.length > 8]);
@@ -81,7 +83,7 @@ export function AppHomePage() {
   // finding a screen by name is done with the search box in the top bar, so every icon is always shown here
   const shown = apps;
   const openApp = (app) => (workTabs ? workTabs.open(app.path) : navigate(app.path));
-  // on a laptop, the apps already open in a tab get a dot; clicking one goes back to that tab
+  // on a laptop, the apps already open in a tab get a short line under the icon; clicking one goes back to that tab
   const isOpen = (app) => Boolean(workTabs?.paths.includes(app.path.split('?')[0]));
   // a client has only a few apps (Projects, Site updates, Expenses): show those as bigger icons so the screen looks full
   const few = apps.length <= 4;
@@ -139,9 +141,8 @@ export function AppHomePage() {
                 )}
               >
                 <Icon name={app.icon} size={few ? 34 : 27} className={few ? 'lg:size-[40px]' : 'lg:size-[32px]'} />
-                {isOpen(app) && (
-                  <span className="absolute -right-1 -top-1 size-3 rounded-full border-2 border-background bg-primary" title="Open in a tab" />
-                )}
+                {isOpen(app) && <span className="absolute inset-x-0 bottom-1.5 mx-auto h-1 w-4 rounded-full bg-muted-foreground/40" title="Open in a tab" />}
+                {dots.has(app) && <NavDot className="absolute -right-1 -top-1 size-4 border-2 border-background" />}
               </span>
               <span className="min-w-0 max-w-full">
                 <span className={cn('line-clamp-2 font-medium leading-tight text-foreground', few ? 'text-sm lg:text-base' : 'text-[12.5px] lg:text-sm')}>{app.label}</span>

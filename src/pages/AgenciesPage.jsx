@@ -40,7 +40,7 @@ import {
 } from '../utils/validators';
 import MoneyInput from '../components/ui/MoneyInput';
 import StepperInput from '../components/ui/StepperInput';
-import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 import MultiSelect from '../components/ui/MultiSelect';
 import { agencyTrades } from '../utils/agencyTrades';
 import Tabs from '../components/ui/Tabs';
@@ -63,6 +63,7 @@ function LabourView() {
   const [projects, setProjects] = useState([]);
   const [open, setOpen] = useState(false);
   const [reload, setReload] = useState(0);
+  useDraftOpener('new-labour', 'Labour payout', () => setOpen(true));
   useEffect(() => {
     Promise.resolve(projectService.getAllProjects())
       .then((rows) => setProjects(Array.isArray(rows) ? rows : []))
@@ -405,6 +406,9 @@ export function AgenciesPage() {
     setIsFullFormOpen(true);
   };
 
+  useDraftOpener('new-agency', 'Add agency', handleOpenAdd);
+  const draftKey = editingAgency ? `edit-agency-${editingAgency.id}` : 'new-agency';
+
   const handleOpenEdit = (agency) => {
     setEditingAgency(agency);
     setFormData({
@@ -596,9 +600,9 @@ export function AgenciesPage() {
         toast.success(`Agency "${formData.name}" updated successfully`);
       } else {
         await agencyService.createAgency(formData);
-        clearDraft('new-agency');
         toast.success(`Agency "${formData.name}" registered successfully`);
       }
+      clearDraft(draftKey);
       setIsFullFormOpen(false);
       fetchAgencies();
     } catch (err) {
@@ -854,13 +858,11 @@ export function AgenciesPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {!editingAgency && (
-            <FormDraft
-              formKey="new-agency"
-              data={formData}
-              onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
-            />
-          )}
+          <FormDraft
+            formKey={draftKey}
+            data={formData}
+            onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
+          />
           <Card className="rounded-xl border border-muted-foreground/35 dark:border-muted-foreground/30 bg-card shadow-2xs">
             <div className="space-y-8 p-1 sm:p-2">
               {/* 1. Agency Information */}

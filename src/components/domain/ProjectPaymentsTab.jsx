@@ -11,6 +11,7 @@ import SelectField from '../ui/SelectField';
 import Input from '../ui/Input';
 import Spinner from '../ui/Spinner';
 import EmptyState from '../ui/EmptyState';
+import FormDraft, { clearDraft } from './FormDraft';
 
 /**
  * A project's Payments tab: only the money received from this project's client, instalment by instalment.
@@ -81,6 +82,7 @@ export function ProjectPaymentsTab({ projectId }) {
         paymentMode: form.mode,
         receiptNumber: form.reference,
       });
+      clearDraft(`client-payment-tab-${paying.id}`);
       toast.success('Payment recorded. The client sees it on their payments.');
       setPaying(null);
       await load();
@@ -198,6 +200,7 @@ export function ProjectPaymentsTab({ projectId }) {
       >
         {paying && (
           <div className="space-y-3">
+            <FormDraft formKey={`client-payment-tab-${paying.id}`} data={form} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
             <MoneyInput label="Amount received (₹)" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} min="0" />
             <div>
               <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Payment date</label>

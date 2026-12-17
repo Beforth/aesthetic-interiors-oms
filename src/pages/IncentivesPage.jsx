@@ -5,6 +5,8 @@ import { incentiveService } from '../services/incentiveService';
 import { INCENTIVE_CATEGORIES } from '../data/incentives';
 import { mockProjects } from '../data/projects';
 import { mockUsers } from '../data/users';
+import { isDebug } from '../config/env';
+import { userService } from '../services/userService';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
@@ -20,6 +22,7 @@ import Modal from '../components/ui/Modal';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 
 import {
+  GiftIcon,
   TrophyIcon,
   AwardIcon,
   CheckIcon,
@@ -51,6 +54,7 @@ import FileDrop from '../components/ui/FileDrop';
 import Input from '../components/ui/Input';
 import Textarea from '../components/ui/Textarea';
 import TimeInput from '../components/ui/TimeInput';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 // ---------------------------------------------------------------------------
 // CONSTANTS
@@ -423,6 +427,25 @@ export function IncentivesPage() {
     },
   ]);
 
+  // the real staff, so an incentive reaches the person's own account
+  const [staff, setStaff] = useState(isDebug() ? mockUsers : []);
+  useEffect(() => {
+    if (isDebug() || viewMode !== 'add') return undefined;
+    let alive = true;
+    Promise.resolve(userService.getAllUsers())
+      .then((rows) => {
+        if (!alive) return;
+        const people = (rows || []).filter((u) => u.role !== 'client' && u.status !== 'inactive');
+        setStaff(people);
+        setFormEmployee((name) => (people.some((u) => u.name === name) ? name : people[0]?.name || ''));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [viewMode]);
+  useDraftOpener('new-incentive', 'Add incentive', () => setViewMode('add'));
+
   const reloadData = async () => {
     try {
       const rows = await incentiveService.getIncentives();
@@ -545,10 +568,14 @@ export function IncentivesPage() {
       return;
     }
     try {
-      const selectedUserObj = mockUsers.find((u) => u.name === formEmployee) || mockUsers[0];
+      const selectedUserObj = staff.find((u) => u.name === formEmployee);
+      if (!selectedUserObj) {
+        toast.error('Choose the employee');
+        return;
+      }
       await Promise.all(paymentsList.map((pay) => {
         return incentiveService.createIncentive({
-          recipientId: selectedUserObj?.id || 'u4',
+          recipientId: String(selectedUserObj.id),
           recipientName: formEmployee,
           recipientRole: selectedUserObj?.role || 'Artisan',
           trade: selectedUserObj?.department || 'Carpentry',
@@ -564,6 +591,7 @@ export function IncentivesPage() {
           proof: pay.proof,
         });
       }));
+      clearDraft('new-incentive');
       toast.success(`Incentive saved - Total: ${formatCurrency(formTotalAmount)}`);
       await reloadData();
       setViewMode('list');
@@ -599,6 +627,17 @@ export function IncentivesPage() {
         </div>
 
         <form onSubmit={handleSaveIncentive} className="space-y-5">
+          <FormDraft
+            formKey="new-incentive"
+            data={{ formEmployee, formDate, formDescription, formStatus, paymentsList: paymentsList.map((row) => ({ ...row, proof: null, proofName: '' })) }}
+            onRestore={(saved) => {
+              setFormEmployee(saved.formEmployee);
+              setFormDate(saved.formDate);
+              setFormDescription(saved.formDescription);
+              setFormStatus(saved.formStatus);
+              setPaymentsList(saved.paymentsList);
+            }}
+          />
           {/* Section 1: INCENTIVE DETAILS */}
           <div className="rounded-xl border border-border bg-card shadow-sm">
             <div className="px-5 py-3.5 border-b border-border">
@@ -614,7 +653,7 @@ export function IncentivesPage() {
                   onChange={(e) => setFormEmployee(e.target.value)}
                   className="w-full"
                 >
-                  {mockUsers.map((u) => (
+                  {staff.map((u) => (
                     <option key={u.id} value={u.name}>{u.name} ({u.role})</option>
                   ))}
                 </SelectField>

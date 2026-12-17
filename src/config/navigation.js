@@ -85,7 +85,8 @@ export const navigationItems = [
     label: 'Payments',
     path: '/payments/received',
     icon: 'payments',
-    permissions: ['payments.client.manage', 'payments.labour.manage'], // staff only: a client has no Payments tab
+    permission: 'payments.view', // the tab itself; its pages also need client billing or labour wages (below)
+    alsoNeedsOneOf: ['payments.client.manage', 'payments.labour.manage'],
     roles: [ROLES.ADMIN, ROLES.MANAGER],
     bottomNavPriority: 4,
     items: [
@@ -164,7 +165,7 @@ export const navigationItems = [
     label: 'Payroll',
     path: '/payroll',
     icon: 'leave-payslips',
-    permissions: ['payslips.viewOwn', 'leave.approve'],
+    permissions: ['payslips.viewOwn', 'payroll.manage'],
     roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.SUPERVISOR, ROLES.EMPLOYEE],
     bottomNavPriority: 5,
   },
@@ -223,6 +224,7 @@ export function getNavigationForUser(hasPermission) {
   return navigationItems
     .filter((item) => {
       if (item.hiddenWith && item.hiddenWith.some((p) => hasPermission(p))) return false;
+      if (item.alsoNeedsOneOf && !item.alsoNeedsOneOf.some((p) => hasPermission(p))) return false;
       if (item.permission) {
         return hasPermission(item.permission);
       }

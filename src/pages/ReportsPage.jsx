@@ -50,8 +50,8 @@ const REPORT_CATEGORIES = [
     icon: UsersIcon,
     items: [
       { id: 'daily-attendance', label: 'Daily Attendance', desc: 'Present, late, absent and unmarked records for one day.' },
-      { id: 'attendance-summary', label: 'Attendance Summary', desc: 'Monthly present, late, half day, overtime, absent and unmarked days per employee.' },
-      { id: 'monthly-register', label: 'Monthly register', desc: 'Check in, check out and hours for every date, with late, early, overtime, grace and short hours. Prints on A4 landscape.' },
+      { id: 'attendance-summary', label: 'Attendance Summary', desc: 'Monthly present, late, half day, absent and unmarked days per employee.' },
+      { id: 'monthly-register', label: 'Monthly register', desc: 'Check in, check out and hours for every date, with late, early, grace and short hours. Prints on A4 landscape.' },
     ],
   },
   {
@@ -87,18 +87,15 @@ const SUMMARY_METRICS = {
   present: { label: 'Present', category: 'present' },
   late: { label: 'Late', category: 'late' },
   halfDay: { label: 'Half Day', category: 'half-day' },
-  overtime: { label: 'Overtime', category: 'overtime' },
   absent: { label: 'Absent', category: 'absent' },
   unmarked: { label: 'Unmarked Working Days', category: 'unmarked' },
   latePenalty: { label: 'Late Penalty', category: 'late' },
-  overtimeAmount: { label: 'Overtime Amount', category: 'overtime' },
 };
 
 const DAY_STATUS_OPTIONS = [
   { value: 'Present', label: 'Present' },
   { value: 'Late', label: 'Late' },
   { value: 'Half Day', label: 'Half day' },
-  { value: 'Overtime', label: 'Overtime' },
   { value: 'Absent', label: 'Absent' },
   { value: 'Leave', label: 'On leave' },
   { value: 'Unmarked Working Days', label: 'Not marked' },
@@ -109,7 +106,6 @@ const DEFAULT_ATTENDANCE_SETTINGS = {
   shiftEnd: '18:00',
   graceMinutes: 15,
   halfDayBelowMinutes: 240,
-  overtimeMinMinutes: 30,
 };
 
 const TIMELESS_STATUSES = new Set(['Absent', 'Leave', 'Unmarked Working Days']);
@@ -144,7 +140,7 @@ function normalizeStatusLabel(value) {
     late: 'Late',
     'half-day': 'Half Day',
     'half day': 'Half Day',
-    overtime: 'Overtime',
+    overtime: 'Present', // overtime is off for now: such a day is a day worked
     absent: 'Absent',
     leave: 'Leave',
     unmarked: 'Unmarked Working Days',
@@ -160,7 +156,6 @@ function statusTone(status) {
   if (value === 'present') return 'bg-success/10 text-success border-success/20';
   if (value === 'late') return 'bg-warning/10 text-warning border-warning/20';
   if (value.includes('half')) return 'bg-info/10 text-info border-info/20';
-  if (value === 'overtime') return 'bg-primary/10 text-primary border-primary/20';
   if (value === 'absent' || value === 'leave') return 'bg-destructive/10 text-destructive border-destructive/20';
   return 'bg-muted text-muted-foreground border-border';
 }
@@ -187,7 +182,6 @@ function timingDefaults(status, settings, existing = {}) {
   const shiftEnd = toClockMinutes(cfg.shiftEnd) ?? 1080;
   const grace = Number(cfg.graceMinutes ?? 15) || 0;
   const halfDayBelow = Number(cfg.halfDayBelowMinutes ?? 240) || 240;
-  const overtimeMin = Number(cfg.overtimeMinMinutes ?? 30) || 30;
   const existingIn = toClockMinutes(existing.checkIn);
   const existingOut = toClockMinutes(existing.checkOut);
   const lateLimit = shiftStart + grace;
@@ -199,14 +193,6 @@ function timingDefaults(status, settings, existing = {}) {
     return {
       checkInTime: toClock(checkIn),
       checkOutTime: toClock(checkIn + Math.max(30, halfDayBelow - 30)),
-    };
-  }
-
-  if (status === 'Overtime') {
-    const checkIn = existingIn !== null && existingIn <= lateLimit ? existingIn : shiftStart;
-    return {
-      checkInTime: toClock(checkIn),
-      checkOutTime: toClock(shiftEnd + Math.max(60, overtimeMin)),
     };
   }
 
@@ -229,7 +215,6 @@ function timingDescription(status) {
   if (status === 'Present') return 'Enter the full shift timings. A short day is read as a half day.';
   if (status === 'Late') return 'Check in after the grace period so the day reads as late.';
   if (status === 'Half Day') return 'Enter a check-out before the half-day limit.';
-  if (status === 'Overtime') return 'Enter a check-out past the shift end so the overtime hours are counted.';
   return 'Choose a worked status to enter its timings.';
 }
 
@@ -803,11 +788,9 @@ export function ReportsPage() {
           'Present',
           'Late',
           'Half Day',
-          'Overtime Hours',
           'Absent',
           'Unmarked Working Days',
           'Late Penalty',
-          'Overtime Amount',
         ],
         sortedRows.map((row, index) => [
           index + 1,
@@ -817,11 +800,9 @@ export function ReportsPage() {
           row.present,
           row.late,
           row.halfDay,
-          row.overtime,
           row.absent,
           row.unmarked,
           row.latePenalty,
-          row.overtimeAmount,
         ])
       );
     } else if (isProjectReport(activeReportId)) {
@@ -847,7 +828,6 @@ export function ReportsPage() {
           'Check In',
           'Check Out',
           'Hours Worked',
-          'Overtime Hours',
         ],
         sortedRows.map((row, index) => [
           index + 1,
@@ -860,7 +840,6 @@ export function ReportsPage() {
           row.checkIn,
           row.checkOut,
           row.hoursWorked,
-          row.overtimeHrs,
         ])
       );
     }
@@ -1101,11 +1080,9 @@ export function ReportsPage() {
         { key: 'present', header: metricHeader('Present'), align: 'center', render: (row) => renderMetricButton(row, 'present', 'text-success', 'Present') },
         { key: 'late', header: metricHeader('Late'), align: 'center', render: (row) => renderMetricButton(row, 'late', 'text-warning', 'Late') },
         { key: 'halfDay', header: metricHeader('Half Day'), align: 'center', render: (row) => renderMetricButton(row, 'halfDay', 'text-info', 'Half Day') },
-        { key: 'overtime', header: metricHeader('Overtime (hrs)'), align: 'center', render: (row) => renderMetricButton(row, 'overtime', 'text-primary', 'Overtime (hrs)') },
         { key: 'absent', header: metricHeader('Absent'), align: 'center', render: (row) => renderMetricButton(row, 'absent', 'text-destructive', 'Absent') },
         { key: 'unmarked', header: metricHeader('Unmarked Working Days'), align: 'center', render: (row) => renderMetricButton(row, 'unmarked', 'text-muted-foreground', 'Unmarked Working Days') },
         { key: 'latePenalty', header: metricHeader('Late Penalty (₹)'), align: 'right', render: (row) => renderMetricButton(row, 'latePenalty', 'text-muted-foreground', 'Late Penalty (₹)') },
-        { key: 'overtimeAmount', header: metricHeader('Overtime Amount (₹)'), align: 'right', render: (row) => renderMetricButton(row, 'overtimeAmount', 'text-success', 'Overtime Amount (₹)') },
       ]}
     />
   );
@@ -1146,7 +1123,6 @@ export function ReportsPage() {
         { key: 'checkIn', header: 'Check In', cellClassName: 'font-mono text-muted-foreground' },
         { key: 'checkOut', header: 'Check Out', cellClassName: 'font-mono text-muted-foreground' },
         { key: 'hoursWorked', header: 'Hours Worked', cellClassName: 'font-mono text-foreground', render: (row) => formatHours(row.hoursWorked) },
-        { key: 'overtimeHrs', header: 'Overtime', cellClassName: 'font-mono text-foreground', render: (row) => formatHours(row.overtimeHrs) },
       ]}
     />
   );

@@ -29,7 +29,7 @@ import MoneyInput from '../components/ui/MoneyInput';
 import SelectField from '../components/ui/SelectField';
 import SearchInput from '../components/ui/SearchInput';
 import MobileFilters from '../components/ui/MobileFilters';
-import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 export function ClientsPage() {
   const navigate = useNavigate();
@@ -337,6 +337,9 @@ export function ClientsPage() {
     setIsModalOpen(true);
   };
 
+  useDraftOpener('new-client', 'Add client', handleOpenAdd);
+  const draftKey = editingClient ? `edit-client-full-${editingClient.id}` : 'new-client';
+
   const handleOpenEdit = (client, e) => {
     if (e) e.stopPropagation();
     setEditingClient(client);
@@ -495,10 +498,10 @@ export function ClientsPage() {
           }
         }
 
-        clearDraft('new-client');
         if (loggedIn) toast.success(`Client ${formData.name} created and can now sign in`);
         else if (loggedIn === null) toast.success(`Client ${formData.name} created successfully`);
       }
+      clearDraft(draftKey);
       setIsModalOpen(false);
       fetchClientsAndProjects();
     } catch (err) {
@@ -878,13 +881,11 @@ export function ClientsPage() {
         }
       >
         <form onSubmit={handleSubmit} className="space-y-4">
-          {!editingClient && (
-            <FormDraft
-              formKey="new-client"
-              data={formData}
-              onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
-            />
-          )}
+          <FormDraft
+            formKey={draftKey}
+            data={formData}
+            onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
+          />
           <Input
             label="Client Full Name"
             required

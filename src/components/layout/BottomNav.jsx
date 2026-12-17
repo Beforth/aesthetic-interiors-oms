@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { getBottomNavForUser, getNavigationForUser } from '../../config/navigation';
+import { NavDot, useTabDots } from '../../context/TabDotsContext';
 import { useEscapeToClose } from '../../hooks/useEscape';
 import { useBackToClose } from '../../hooks/useBackToClose';
 import Icon from '../ui/Icon';
@@ -16,6 +17,7 @@ export function BottomNav() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  const dots = useTabDots();
   const all = getNavigationForUser(hasPermission);
   const main = getBottomNavForUser(hasPermission, all.length > 5 ? 4 : 5);
   const rest = all.filter((item) => !main.some((m) => m.id === item.id));
@@ -46,8 +48,9 @@ export function BottomNav() {
           >
             {({ isActive }) => (
               <>
-                <span className={`grid h-8 w-14 place-items-center rounded-full transition-colors ${isActive ? 'bg-primary/15' : ''}`}>
+                <span className={`relative grid h-8 w-14 place-items-center rounded-full transition-colors ${isActive ? 'bg-primary/15' : ''}`}>
                   <Icon name={item.icon} size={22} />
+                  {dots.has(item) && <NavDot className="absolute right-2.5 top-0.5 size-2.5" />}
                 </span>
                 <span className="max-w-full truncate px-0.5 text-[12px] leading-tight">{item.label}</span>
               </>
@@ -61,8 +64,9 @@ export function BottomNav() {
             aria-expanded={moreOpen}
             className={`flex flex-col items-center justify-center gap-1 min-h-[58px] select-none cursor-pointer ${moreActive ? 'text-primary font-semibold' : 'text-muted-foreground'}`}
           >
-            <span className={`grid h-8 w-14 place-items-center rounded-full ${moreActive ? 'bg-primary/15' : ''}`}>
+            <span className={`relative grid h-8 w-14 place-items-center rounded-full ${moreActive ? 'bg-primary/15' : ''}`}>
               <Icon name="grid" size={22} />
+              {rest.some((item) => dots.has(item)) && <NavDot className="absolute right-2.5 top-0.5 size-2.5" />}
             </span>
             <span className="text-[12px] leading-tight">More</span>
           </button>
@@ -82,7 +86,8 @@ export function BottomNav() {
             </div>
             <ul className="grid grid-cols-2 gap-3">
               {rest.map((item) => (
-                <li key={item.id} className="flex flex-col rounded-2xl border border-border bg-card shadow-2xs">
+                <li key={item.id} className="flex flex-col rounded-2xl border border-border bg-card shadow-2xs relative">
+                  {dots.has(item) && <NavDot className="absolute right-3 top-3 size-2.5" />}
                   <button
                     type="button"
                     onClick={() => navigate(item.path)}
@@ -100,9 +105,10 @@ export function BottomNav() {
                           key={sub.path}
                           type="button"
                           onClick={() => navigate(sub.path)}
-                          className="min-h-9 rounded-full bg-muted px-3 text-[13px] font-medium text-foreground cursor-pointer active:bg-primary/15"
+                          className="inline-flex items-center gap-1.5 min-h-9 rounded-full bg-muted px-3 text-[13px] font-medium text-foreground cursor-pointer active:bg-primary/15"
                         >
                           {sub.label}
+                          {dots.has(sub) && <NavDot />}
                         </button>
                       ))}
                     </div>

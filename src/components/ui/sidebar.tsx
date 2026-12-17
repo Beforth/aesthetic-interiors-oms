@@ -251,6 +251,8 @@ export function SidebarGroup({ label, className, children, ...props }: SidebarGr
 }
 
 export interface SidebarSubItem {
+  /** a blue dot: something new there */
+  dot?: boolean;
   label: string;
   active?: boolean;
   onClick?: () => void;
@@ -258,6 +260,8 @@ export interface SidebarSubItem {
 }
 
 export interface SidebarItemProps {
+  /** a blue dot: something new inside */
+  dot?: boolean;
   icon?: React.ReactNode;
   label: string;
   active?: boolean;
@@ -272,6 +276,7 @@ export function SidebarItem({
   label,
   active = false,
   badge,
+  dot = false,
   onClick,
   items,
   className,
@@ -337,10 +342,12 @@ export function SidebarItem({
             className={cn(
               'shrink-0 text-base transition-colors flex items-center justify-center',
               isCurrentActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground',
+              'relative',
               isCollapsed ? 'size-5' : 'size-4'
             )}
           >
             {icon}
+            {dot && isCollapsed && <span role="img" aria-label="New" className="absolute -right-1.5 -top-1.5 size-2.5 rounded-full border-2 border-card bg-primary" />}
           </span>
         )}
 
@@ -348,6 +355,7 @@ export function SidebarItem({
         {!isCollapsed && (
           <span className="truncate flex-1 text-left">{label}</span>
         )}
+        {!isCollapsed && dot && <span role="img" aria-label="New" title="Something new here" className="size-2 shrink-0 rounded-full bg-primary" />}
 
         {/* Badge */}
         {!isCollapsed && badge !== undefined && (
@@ -402,6 +410,7 @@ export function SidebarItem({
               )}
             >
               <span className="truncate">{subItem.label}</span>
+              {subItem.dot && <span role="img" aria-label="New" className="ml-2 size-2 shrink-0 rounded-full bg-primary" />}
               {subItem.badge !== undefined && (
                 <span className="ml-2 inline-flex items-center justify-center rounded-full bg-primary/15 px-1.5 py-0.2 text-[9px] font-bold text-primary">
                   {subItem.badge}

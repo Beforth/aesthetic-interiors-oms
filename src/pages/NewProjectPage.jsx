@@ -55,6 +55,7 @@ export default function NewProjectPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const editProjectId = searchParams.get('id') || searchParams.get('edit') || searchParams.get('projectId');
+  const draftKey = editProjectId ? `edit-project-${editProjectId}` : 'new-project';
 
   const { user, role, hasPermission } = useAuth();
   const toast = useToast();
@@ -341,9 +342,9 @@ export default function NewProjectPage() {
         toast.success(`Project "${formData.name.trim()}" updated successfully.`);
       } else {
         await projectService.createProject(payload);
-        clearDraft('new-project');
         toast.success(`Project "${formData.name.trim()}" has been created successfully.`);
       }
+      clearDraft(draftKey);
       navigate('/projects?view=board');
     } catch (err) {
       console.error('Failed to save project', err);
@@ -377,18 +378,16 @@ export default function NewProjectPage() {
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-6">
-        {!editProjectId && (
-          <FormDraft
-            formKey="new-project"
-            data={{ formData, phases, selectedMemberIds, contacts }}
-            onRestore={(saved) => {
-              setFormData((prev) => ({ ...prev, ...saved.formData }));
-              setPhases(saved.phases);
-              setSelectedMemberIds(saved.selectedMemberIds);
-              setContacts(saved.contacts);
-            }}
-          />
-        )}
+        <FormDraft
+          formKey={draftKey}
+          data={{ formData, phases, selectedMemberIds, contacts }}
+          onRestore={(saved) => {
+            setFormData((prev) => ({ ...prev, ...saved.formData }));
+            setPhases(saved.phases);
+            setSelectedMemberIds(saved.selectedMemberIds);
+            setContacts(saved.contacts);
+          }}
+        />
         {/* 1. Basics Card */}
         <Card
           title={<span className="text-sm font-semibold text-foreground">Basics</span>}

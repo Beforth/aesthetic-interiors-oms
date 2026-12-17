@@ -17,11 +17,12 @@ import Drawer from '../components/ui/Drawer';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Pagination from '../components/ui/Pagination';
 import Table from '../components/ui/Table';
-import { ClockIcon, EyeIcon, MailIcon, MapPinIcon, TrashIcon, UndoIcon, XIcon } from '../components/ui/icons';
+import { AlertCircleIcon, AlertIcon, ClockIcon, EyeIcon, MailIcon, MapPinIcon, TrashIcon, UndoIcon, XIcon } from '../components/ui/icons';
 import DateInput from '../components/ui/DateInput';
 import SelectField from '../components/ui/SelectField';
 import Input from '../components/ui/Input';
 import Textarea from '../components/ui/Textarea';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 const BASE = '/attendance';
 const REQUEST_TYPES = [
@@ -58,7 +59,7 @@ const RECORD_LABELS = {
   present: 'Present',
   late: 'Late',
   'half-day': 'Half Day',
-  overtime: 'Overtime',
+  overtime: 'Present',
   absent: 'Absent',
   leave: 'Leave',
 };
@@ -236,6 +237,8 @@ export function EmployeeAttendancePage() {
     setIsRequestOpen(true);
   };
 
+  useDraftOpener('attendance-request', 'Attendance request', openRequest);
+
   const submitRequest = async (e) => {
     e.preventDefault();
     const errors = {};
@@ -267,6 +270,7 @@ export function EmployeeAttendancePage() {
       } else {
         await apiClient.post(`${BASE}/requests/`, body); // for yourself: no userId
       }
+      clearDraft('attendance-request');
       toast.success('Request sent for approval');
       setIsRequestOpen(false);
       setTab('requests');
@@ -730,6 +734,7 @@ export function EmployeeAttendancePage() {
         }
       >
         <form id="employee-request-form" onSubmit={submitRequest} noValidate className="space-y-4 text-xs">
+          <FormDraft formKey="attendance-request" data={form} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
           <div className="space-y-1.5">
             <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Request Type</label>
             <SelectField

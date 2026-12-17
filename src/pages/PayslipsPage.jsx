@@ -5,7 +5,6 @@ import { useEscapeToClose } from '../hooks/useEscape';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { ROLES } from '../config/roles';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { numericOnChange } from '../utils/numberInput';
 import { mockPayslips } from '../data/leaves';
@@ -13,6 +12,7 @@ import { mockUsers } from '../data/users';
 import { cn } from '../lib/utils';
 import { usePagination } from '../hooks/usePagination';
 import PayrollRunView from '../components/domain/PayrollRunView';
+import SalaryTemplateDrawer from '../components/domain/SalaryTemplateDrawer';
 import payrollService, {
   initialCycles,
   initialStructures,
@@ -67,6 +67,7 @@ import MoneyInput from '../components/ui/MoneyInput';
 import NumberInput from '../components/ui/NumberInput';
 import StepperInput from '../components/ui/StepperInput';
 import Input from '../components/ui/Input';
+import { useDraftOpener } from '../components/domain/FormDraft';
 
 // ---- payroll run date ranges (YYYY-MM-DD strings, worked out in UTC so time zones never shift a day)
 const toUtc = (iso) => new Date(`${iso}T00:00:00Z`);
@@ -84,12 +85,9 @@ const cycleSpan = (c) => {
 
 export function PayslipsPage() {
   const toast = useToast();
-  const { currentUser } = useAuth();
-  const isAdminOrManager =
-    currentUser?.role === ROLES.ADMIN ||
-    currentUser?.role === 'owner' ||
-    currentUser?.role === ROLES.MANAGER ||
-    currentUser?.role === 'admin';
+  const { hasPermission } = useAuth();
+  // the page itself is only for people who run payroll (see PayrollRoute); checked by permission, never by role name
+  const isAdminOrManager = hasPermission('payroll.manage');
 
   // Sub-tabs: 'cycles' (Pay cycles) | 'structure' (Structure) | 'settings' (Settings)
   const [activeSubTab, setActiveSubTab] = useState('cycles');
@@ -214,28 +212,14 @@ export function PayslipsPage() {
   }, [isPeriodPickerOpen]);
 
   // New Structure / Template Modal State (Screenshot 3 & 4)
-  const [isNewTemplateOpen, setIsNewTemplateOpen] = useState(false);
-  const [templateForm, setTemplateForm] = useState({
-    name: '',
-    note: '',
-    payModel: 'Monthly Salary',
-    ctc: '',
-    basic: '',
-    hra: '',
-    conveyance: '',
-    specialAllowance: '',
-    overtimeRate: '',
-    shiftRate: '',
-    pfEnabled: true,
-    pfRate: 12,
-    esicEnabled: true,
-    esicRate: 0.5,
-    esicThreshold: 21000,
-    ptEnabled: true,
-    ptAmount: 200,
-    tdsAmount: 0,
-    lwfEnabled: false,
-  });
+  // null = closed, 'new' = a new template, else the template being edited
+  const [templateOpen, setTemplateOpen] = useState(null);
+  useDraftOpener('new-salary-template', 'New salary template', () => setTemplateOpen('new'));
+  const [templateRoles, setTemplateRoles] = useState([]);
+  const refreshTemplateRoles = () => payrollService.getTemplateRoles().then(setTemplateRoles).catch(() => {});
+  useEffect(() => {
+    refreshTemplateRoles();
+  }, []);
 
   // Cycle Details Modal (Staff Salary Slips breakdown)
   const [viewingCycle, setViewingCycle] = useState(null);
@@ -413,6 +397,7 @@ export function PayslipsPage() {
         if (!removed) throw new Error('Failed to delete salary structure template');
         const rows = await refreshStructures();
         setStructures(rows.filter((row) => String(row.id) !== String(target.id)));
+        refreshTemplateRoles();
         toast.success('Salary structure template removed');
       }
     } catch (err) {
@@ -421,79 +406,16 @@ export function PayslipsPage() {
     setDeleteTarget(null);
   };
 
-  // Create Salary Structure Template (Screenshot 3 & 4)
-  const handleCreateTemplate = async (e) => {
-    e.preventDefault();
-    if (!templateForm.name.trim()) {
-      toast.error('Please enter a structure template name');
-      return;
-    }
-    // Shift / Daily: only a rate per day and an overtime rate per hour; nothing monthly, no PF / ESIC / PT
-    const isShift = templateForm.payModel === 'Shift / Daily';
-    if (isShift && !(parseFloat(templateForm.shiftRate) > 0)) {
-      toast.error('Enter the rate per day (shift)');
-      return;
-    }
-    const ctc = isShift ? 0 : parseFloat(templateForm.ctc) || 0;
-    const basic = isShift ? 0 : templateForm.basic || Math.round(ctc * 0.5);
-    const hra = isShift ? 0 : templateForm.hra || Math.round(basic * 0.4);
-    const conveyance = isShift ? 0 : templateForm.conveyance || Math.round(ctc * 0.1);
-    const specialAllowance = isShift ? 0 : templateForm.specialAllowance || Math.max(0, ctc - basic - hra - conveyance);
-
-    const newStruct = {
-      id: `str-${Date.now()}`,
-      name: templateForm.name.trim(),
-      note: templateForm.note.trim() || 'Custom salary structure',
-      payModel: templateForm.payModel,
-      ctc,
-      basic,
-      hra,
-      conveyance,
-      specialAllowance,
-      overtimeRate: parseFloat(templateForm.overtimeRate) || 0,
-      shiftRate: isShift ? parseFloat(templateForm.shiftRate) || 0 : 0,
-      pfEnabled: isShift ? false : templateForm.pfEnabled,
-      pfRate: templateForm.pfRate,
-      esicEnabled: isShift ? false : templateForm.esicEnabled,
-      esicRate: templateForm.esicRate,
-      esicThreshold: templateForm.esicThreshold,
-      ptEnabled: isShift ? false : templateForm.ptEnabled,
-      ptAmount: templateForm.ptAmount,
-      tdsAmount: isShift ? 0 : parseFloat(templateForm.tdsAmount) || 0,
-      lwfEnabled: isShift ? false : templateForm.lwfEnabled,
-    };
-
-    try {
-      const created = await payrollService.createStructure(newStruct);
-      if (!created) throw new Error('Failed to create salary structure');
-      const rows = await refreshStructures();
-      setStructures(upsertById(rows, created));
-      toast.success(`Salary structure "${newStruct.name}" created!`);
-      setIsNewTemplateOpen(false);
-      setTemplateForm({
-        name: '',
-        note: '',
-        payModel: 'Monthly Salary',
-        ctc: '',
-        basic: '',
-        hra: '',
-        conveyance: '',
-        specialAllowance: '',
-        overtimeRate: '',
-        shiftRate: '',
-        pfEnabled: true,
-        pfRate: 12,
-        esicEnabled: true,
-        esicRate: 0.5,
-        esicThreshold: 21000,
-        ptEnabled: true,
-        ptAmount: 200,
-        tdsAmount: 0,
-        lwfEnabled: false,
-      });
-    } catch (err) {
-      toast.error(err?.message || 'Failed to create salary structure');
-    }
+  // Create or edit a salary template; errors are shown inside the drawer
+  const handleSaveTemplate = async (data) => {
+    const editing = templateOpen !== 'new';
+    const saved = editing
+      ? await payrollService.updateStructure(templateOpen.id, data)
+      : await payrollService.createStructure(data);
+    setStructures(upsertById(await refreshStructures(), saved));
+    refreshTemplateRoles();
+    toast.success(`Salary template "${saved.name}" ${editing ? 'saved' : 'created'}`);
+    setTemplateOpen(null);
   };
 
   // ===========================================================================
@@ -732,14 +654,15 @@ export function PayslipsPage() {
             <div>
               <h1 className="text-2xl font-semibold tracking-tight text-foreground">Salary Structures</h1>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Define earnings packages, daily rate models, and statutory deduction templates
+                A role can have several templates. Its default template pays everyone in the role; choose another template
+                or type an amount for one person in Settings → Users, and that wins.
               </p>
             </div>
             {isAdminOrManager && (
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => setIsNewTemplateOpen(true)}
+                onClick={() => setTemplateOpen('new')}
                 className="flex items-center gap-1.5 shadow-2xs self-start sm:self-auto font-semibold"
               >
                 <PlusIcon className="size-4" />
@@ -764,15 +687,32 @@ export function PayslipsPage() {
                 ),
               },
               {
+                key: 'role',
+                header: 'Role',
+                render: (str) => {
+                  const people = templateRoles.find((r) => String(r.id) === String(str.roleId))?.people;
+                  return str.roleId ? (
+                    <div>
+                      <div className="flex items-center gap-1.5 font-medium text-foreground">
+                        {str.roleLabel}
+                        {str.isRoleDefault && <Badge variant="info" size="sm">Default</Badge>}
+                      </div>
+                      {people !== undefined && (
+                        <div className="text-[11px] text-muted-foreground">{people} {people === 1 ? 'person' : 'people'}</div>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">No role</span>
+                  );
+                },
+              },
+              {
                 key: 'ctc',
                 header: 'CTC',
                 render: (str) =>
                   str.payModel === 'Shift / Daily' || str.payModel === 'Per Day' ? (
                     <span className="font-mono font-semibold text-foreground">
                       {formatCurrency(str.shiftRate)} / day
-                      {Number(str.overtimeRate) > 0 && (
-                        <span className="block text-[10px] font-normal text-muted-foreground">OT {formatCurrency(str.overtimeRate)} / hr</span>
-                      )}
                     </span>
                   ) : (
                     <span className="font-mono font-semibold text-foreground">{formatCurrency(str.ctc)}</span>
@@ -814,7 +754,8 @@ export function PayslipsPage() {
                     {str.pfEnabled && <Badge variant="neutral" size="sm">PF</Badge>}
                     {str.esicEnabled && <Badge variant="neutral" size="sm">ESIC</Badge>}
                     {str.ptEnabled && <Badge variant="neutral" size="sm">PT</Badge>}
-                    {!str.pfEnabled && !str.esicEnabled && !str.ptEnabled && (
+                    {str.tdsAmount > 0 && <Badge variant="neutral" size="sm">TDS</Badge>}
+                    {!str.pfEnabled && !str.esicEnabled && !str.ptEnabled && !str.tdsAmount && (
                       <span className="text-xs text-muted-foreground">None</span>
                     )}
                   </div>
@@ -826,6 +767,15 @@ export function PayslipsPage() {
                 align: 'right',
                 render: (str) =>
                   isAdminOrManager ? (
+                    <div className="flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setTemplateOpen(str)}
+                      className="size-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                      title="Edit template"
+                    >
+                      <EditIcon className="size-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteStructure(str.id)}
@@ -834,6 +784,7 @@ export function PayslipsPage() {
                     >
                       <TrashIcon className="size-3.5" />
                     </button>
+                    </div>
                   ) : null,
               },
             ]}
@@ -943,7 +894,7 @@ export function PayslipsPage() {
               <div>
                 <h3 className="text-sm font-bold text-foreground">Default Deductions</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Used when creating new salary structures
+                  Filled into new templates, and used for anyone paid without a template. To change an existing template, edit it on the Structure tab.
                 </p>
               </div>
 
@@ -1312,307 +1263,25 @@ export function PayslipsPage() {
         </Modal>
       )}
 
-      {/* ===================================================================== */}
-      {/* MODAL: NEW TEMPLATE / STRUCTURE (Screenshot 3 & 4)                    */}
-      {/* ===================================================================== */}
-      {isNewTemplateOpen && (
-        <Modal
-          isOpen={isNewTemplateOpen}
-          onClose={() => setIsNewTemplateOpen(false)}
-          title="New template"
-          size="lg"
-        >
-          <form onSubmit={handleCreateTemplate} className="space-y-4 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Name
-                </label>
-                <Input
-                  type="text"
-                  required
-                  
-                  value={templateForm.name}
-                  onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
-                  className="w-full"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Note (Optional)
-                </label>
-                <Input
-                  type="text"
-                  
-                  value={templateForm.note}
-                  onChange={(e) => setTemplateForm({ ...templateForm, note: e.target.value })}
-                  className="w-full"
-                />
-              </div>
-            </div>
-
-            {/* Pay Model Segmented Switch */}
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                Pay Model
-              </label>
-              <div className="flex items-center gap-1 p-1 rounded-lg bg-muted/40 border border-border w-fit">
-                {['Monthly Salary', 'Shift / Daily'].map((pm) => (
-                  <button
-                    key={pm}
-                    type="button"
-                    onClick={() => setTemplateForm({ ...templateForm, payModel: pm })}
-                    className={cn(
-                      'px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer',
-                      templateForm.payModel === pm
-                        ? 'bg-card text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {pm}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {templateForm.payModel === 'Shift / Daily' ? (
-              <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
-                <p className="text-[10px] text-muted-foreground">
-                  Paid for each day (shift) worked, from attendance. A half day is paid half. Overtime hours are paid at the hourly rate. No monthly CTC, PF, ESIC or PT.
-                </p>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Shift rate / day (₹)</label>
-                    <MoneyInput
-                      required
-                      min="1"
-                      value={templateForm.shiftRate}
-                      onChange={(e) => setTemplateForm({ ...templateForm, shiftRate: numericOnChange(e.target.value, parseFloat) })}
-                      className="w-full"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Overtime rate / hour (₹)</label>
-                    <MoneyInput
-                      min="0"
-                      value={templateForm.overtimeRate}
-                      onChange={(e) => setTemplateForm({ ...templateForm, overtimeRate: numericOnChange(e.target.value, parseFloat) })}
-                      className="w-full"
-                    />
-                  </div>
-                </div>
-              </div>
-            ) : (
-            <>
-            {/* CTC */}
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                CTC (Per Month)
-              </label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-mono">₹</span>
-                <MoneyInput
-                 
-                  required
-                  min="1000"
-                  
-                  value={templateForm.ctc}
-                  onChange={(e) => {
-                    const ctcVal = numericOnChange(e.target.value, parseFloat);
-                    setTemplateForm({
-                      ...templateForm,
-                      ctc: e.target.value,
-                      basic: ctcVal === '' ? '' : Math.round(ctcVal * 0.5),
-                      hra: ctcVal === '' ? '' : Math.round(ctcVal * 0.2),
-                      conveyance: ctcVal === '' ? '' : Math.round(ctcVal * 0.1),
-                      specialAllowance: ctcVal === '' ? '' : Math.round(ctcVal * 0.2),
-                    });
-                  }}
-                  className="w-full"
-                />
-              </div>
-            </div>
-
-            {/* Monthly Earnings breakdown */}
-            <div className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-2.5">
-              <div>
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-foreground">
-                  Monthly Earnings
-                </h4>
-                <p className="text-[10px] text-muted-foreground">
-                  Leave all four at 0 and they are worked out from the CTC using the payroll rules. Type amounts to set them by hand.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-semibold text-muted-foreground block">Basic</label>
-                  <MoneyInput
-                   
-                    value={templateForm.basic}
-                    onChange={(e) => setTemplateForm({ ...templateForm, basic: numericOnChange(e.target.value, parseFloat) })}
-                    className="w-full"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-semibold text-muted-foreground block">HRA</label>
-                  <MoneyInput
-                   
-                    value={templateForm.hra}
-                    onChange={(e) => setTemplateForm({ ...templateForm, hra: numericOnChange(e.target.value, parseFloat) })}
-                    className="w-full"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-semibold text-muted-foreground block">Conveyance</label>
-                  <MoneyInput
-                   
-                    value={templateForm.conveyance}
-                    onChange={(e) => setTemplateForm({ ...templateForm, conveyance: numericOnChange(e.target.value, parseFloat) })}
-                    className="w-full"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-semibold text-muted-foreground block">Special Allowance</label>
-                  <MoneyInput
-                   
-                    value={templateForm.specialAllowance}
-                    onChange={(e) => setTemplateForm({ ...templateForm, specialAllowance: numericOnChange(e.target.value, parseFloat) })}
-                    className="w-full"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Overtime Rate */}
-            <div className="space-y-1">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                Overtime Rate / HR
-              </label>
-              <MoneyInput
-               
-                min="0"
-                value={templateForm.overtimeRate}
-                onChange={(e) => setTemplateForm({ ...templateForm, overtimeRate: numericOnChange(e.target.value, parseFloat) })}
-                className="w-full"
-              />
-            </div>
-
-            {/* Deductions (Screenshot 4) */}
-            <div className="space-y-2.5 pt-1">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                Deductions
-              </label>
-
-              {/* PF */}
-              <div className="flex items-center justify-between gap-3 p-2 rounded-lg border border-border bg-card">
-                <button
-                  type="button"
-                  onClick={() => setTemplateForm({ ...templateForm, pfEnabled: !templateForm.pfEnabled })}
-                  className={cn(
-                    'px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors',
-                    templateForm.pfEnabled
-                      ? 'bg-success/15 text-success border border-success/30'
-                      : 'bg-muted text-muted-foreground'
-                  )}
-                >
-                  <CheckIcon className="size-3" />
-                  <span>Provident Fund (PF)</span>
-                </button>
-                <div className="flex items-center gap-1 text-xs">
-                  <span className="text-muted-foreground">%</span>
-                  <NumberInput
-                   
-                    value={templateForm.pfRate}
-                    onChange={(e) => setTemplateForm({ ...templateForm, pfRate: numericOnChange(e.target.value, parseFloat) })}
-                    className="w-24"
-                  />
-                </div>
-              </div>
-
-              {/* ESIC */}
-              <div className="flex items-center justify-between gap-3 p-2 rounded-lg border border-border bg-card">
-                <button
-                  type="button"
-                  onClick={() => setTemplateForm({ ...templateForm, esicEnabled: !templateForm.esicEnabled })}
-                  className={cn(
-                    'px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors',
-                    templateForm.esicEnabled
-                      ? 'bg-success/15 text-success border border-success/30'
-                      : 'bg-muted text-muted-foreground'
-                  )}
-                >
-                  <CheckIcon className="size-3" />
-                  <span>ESIC</span>
-                </button>
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="text-muted-foreground">%</span>
-                  <NumberInput
-                   
-                    value={templateForm.esicRate}
-                    onChange={(e) => setTemplateForm({ ...templateForm, esicRate: numericOnChange(e.target.value, parseFloat) })}
-                    className="w-24"
-                  />
-                  <span className="text-muted-foreground">₹</span>
-                  <MoneyInput
-                   
-                    value={templateForm.esicThreshold}
-                    onChange={(e) => setTemplateForm({ ...templateForm, esicThreshold: numericOnChange(e.target.value, parseFloat) })}
-                    className="w-28"
-                  />
-                </div>
-              </div>
-
-              {/* PT */}
-              <div className="flex items-center justify-between gap-3 p-2 rounded-lg border border-border bg-card">
-                <button
-                  type="button"
-                  onClick={() => setTemplateForm({ ...templateForm, ptEnabled: !templateForm.ptEnabled })}
-                  className={cn(
-                    'px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors',
-                    templateForm.ptEnabled
-                      ? 'bg-success/15 text-success border border-success/30'
-                      : 'bg-muted text-muted-foreground'
-                  )}
-                >
-                  <CheckIcon className="size-3" />
-                  <span>Professional Tax (PT)</span>
-                </button>
-                <div className="flex items-center gap-1 text-xs">
-                  <span className="text-muted-foreground">₹</span>
-                  <MoneyInput
-                   
-                    value={templateForm.ptAmount}
-                    onChange={(e) => setTemplateForm({ ...templateForm, ptAmount: numericOnChange(e.target.value, parseFloat) })}
-                    className="w-24"
-                  />
-                </div>
-              </div>
-            </div>
-            </>
-            )}
-
-            <div className="pt-3 border-t border-border flex justify-end gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setIsNewTemplateOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" size="sm">
-                Create template
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
+      <SalaryTemplateDrawer
+        isOpen={Boolean(templateOpen)}
+        template={templateOpen === 'new' ? null : templateOpen}
+        roles={templateRoles}
+        settings={payrollSettings}
+        onClose={() => setTemplateOpen(null)}
+        onSave={handleSaveTemplate}
+      />
 
       <ConfirmDialog
         isOpen={!!deleteTarget}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={confirmDelete}
         title="Confirm delete"
-        message={`Are you sure you want to delete this ${
-          deleteTarget?.type === 'cycle' ? 'payroll cycle run' : 'salary structure template'
-        }? This action cannot be undone.`}
+        message={
+          deleteTarget?.type === 'cycle'
+            ? 'Are you sure you want to delete this payroll run? This action cannot be undone.'
+            : 'Delete this salary template? Anyone paid only from it will have no salary until you give them another one. This action cannot be undone.'
+        }
         confirmText="Delete"
       />
     </div>

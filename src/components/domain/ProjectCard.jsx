@@ -9,6 +9,7 @@ import {
 import { formatCurrency } from '../../utils/formatters';
 import { calculateProgress, hasLateStages } from '../../utils/progress';
 import { cn } from '../../lib/utils';
+import { useCanSeeStages } from '../../hooks/usePermission';
 
 /**
  * Domain card representing a Project entity with progress, kanban draggable support, late stage alerts, and deletion.
@@ -37,8 +38,9 @@ export function ProjectCard({
   canDelete = false,
   onDelete,
 }) {
+  const showStages = useCanSeeStages(); // an employee sees the progress, not the stages
   const progress = calculateProgress(project.stages || []);
-  const isDelayed = hasLateStages(project.stages || []);
+  const isDelayed = showStages && hasLateStages(project.stages || []);
 
   // Determine current active stage
   const currentStage =
@@ -113,7 +115,7 @@ export function ProjectCard({
         <div className="mb-3">
           <div className="flex items-center justify-between text-xs mb-1.5">
             <span className="text-[11px] font-medium text-muted-foreground truncate">
-              {currentStage ? currentStage.name : 'Staging'}
+              {!showStages ? 'Progress' : currentStage ? currentStage.name : 'Staging'}
             </span>
             <span className="text-xs font-bold font-mono text-foreground">{progress}%</span>
           </div>

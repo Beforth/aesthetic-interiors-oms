@@ -13,7 +13,8 @@ import SelectField from '../ui/SelectField';
 import Input from '../ui/Input';
 import EmptyState from '../ui/EmptyState';
 import ProjectExpenseBill from './ProjectExpenseBill';
-import { BillFormModal, LabourFormModal } from './PayoutForms';
+import { BillFormModal, LabourFormModal, billDraftKey, labourDraftKey } from './PayoutForms';
+import FormDraft, { clearDraft, useDraftOpener } from './FormDraft';
 
 /**
  * The owner's "Client Expense Bill" tab on a project: every agency, vendor and labour cost (and the other expenses)
@@ -97,6 +98,10 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
     [payouts]
   );
 
+  useDraftOpener(billDraftKey('agency', apiId), 'Agency bill', () => setBillKind('agency'));
+  useDraftOpener(billDraftKey('vendor', apiId), 'Vendor bill', () => setBillKind('vendor'));
+  useDraftOpener(labourDraftKey(apiId), 'Labour payout', () => setAddingLabour(true));
+
   const openPay = (kind, row) => {
     setPaying({ kind, row });
     setForm({ amount: kind === 'agency' ? String(num(row.pendingBalance)) : '', date: today(), mode: MODES[0], reference: '' });
@@ -119,6 +124,7 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
       } else {
         await apiClient.post(`/payments/labour/${row.id}/pay/`, { paidDate: form.date, paymentMode: form.mode });
       }
+      clearDraft(`pay-${kind}-${row.id}`);
       toast.success('Payment recorded. The client sees it on the bill.');
       setPaying(null);
       await load();
@@ -327,6 +333,7 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
       >
         {paying && (
           <div className="space-y-3">
+            <FormDraft formKey={`pay-${paying.kind}-${paying.row.id}`} data={form} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
             {paying.kind === 'agency' && (
               <MoneyInput label="Amount paid now (₹)" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} min="0" />
             )}

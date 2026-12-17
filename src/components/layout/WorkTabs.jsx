@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../../context/AuthContext';
+import { NavDot, useTabDots } from '../../context/TabDotsContext';
 import { getNavigationForUser } from '../../config/navigation';
 import { cn } from '../../lib/utils';
 import Icon from '../ui/Icon';
@@ -36,6 +37,7 @@ export function tabTitle(path, navItems) {
 
 function MenuSection({ item, activePath, onOpen }) {
   const [open, setOpen] = useState(false);
+  const dots = useTabDots();
   const [at, setAt] = useState(null); // where the list opens, on screen
   const box = useRef(null);
   const list = useRef(null);
@@ -96,6 +98,7 @@ function MenuSection({ item, activePath, onOpen }) {
       >
         <Icon name={item.icon} size={15} className="hidden xl:block" />
         {item.label}
+        {dots.has(item) && <NavDot />}
         {subs && <ChevronDownIcon className={cn('size-3.5 transition-transform', open && 'rotate-180')} />}
       </button>
       {subs && open && at && createPortal(
@@ -114,11 +117,12 @@ function MenuSection({ item, activePath, onOpen }) {
                   onClick={(e) => go(sub.path, e)}
                   onAuxClick={(e) => e.button === 1 && go(sub.path, e)}
                   className={cn(
-                    'flex w-full cursor-pointer items-center rounded-lg px-3 py-2 text-left text-[13px] transition-colors',
+                    'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors',
                     activePath.startsWith(sub.path.split('?')[0]) ? 'bg-primary/10 font-medium text-primary' : 'text-foreground hover:bg-muted'
                   )}
                 >
                   {sub.label}
+                  {dots.has(sub) && <NavDot />}
                 </button>
               </li>
             ))}
@@ -146,6 +150,7 @@ export function TabStrip({ tabs, activeId, onActivate, onClose, onCloseOthers })
   const { hasPermission } = useAuth();
   const navItems = getNavigationForUser(hasPermission);
   const activeRef = useRef(null);
+  const dots = useTabDots();
 
   // keep the tab on screen visible in the strip
   useEffect(() => {
@@ -182,6 +187,7 @@ export function TabStrip({ tabs, activeId, onActivate, onClose, onCloseOthers })
           >
             <Icon name={icon} size={14} className={cn('shrink-0', active ? 'text-primary' : '')} />
             <span className="min-w-0 flex-1 truncate">{label}</span>
+            {(tab.pinned ? !active && dots.any : dots.has(tab)) && <NavDot />}
             {!tab.pinned && (
             <button
               type="button"

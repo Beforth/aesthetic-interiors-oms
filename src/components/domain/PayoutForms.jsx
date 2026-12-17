@@ -13,6 +13,7 @@ import Input from '../ui/Input';
 import FileDrop from '../ui/FileDrop';
 import { TrashIcon } from '../ui/icons';
 import { compressImage } from '../../utils/dsr';
+import FormDraft, { clearDraft } from './FormDraft';
 
 /**
  * The forms that put money owed to people on record, shared by Payments → Pay and a project's Payments tab:
@@ -97,11 +98,16 @@ function BillField({ label, required, hint, children }) {
   );
 }
 
+/** One draft per kind of bill, and apart for each project's own tab. */
+export const billDraftKey = (kind, projectId = '') => `new-bill-${kind}${projectId ? `-p${plainId(projectId)}` : ''}`;
+export const labourDraftKey = (projectId = '') => `new-labour${projectId ? `-p${plainId(projectId)}` : ''}`;
+
 export function BillFormModal({ isOpen, onClose, onSaved, kind = 'agency', agencies = [], projects = [], projectId = '', bill: editing = null }) {
   const toast = useToast();
   const [form, setForm] = useState(emptyBill(projectId));
   const [saving, setSaving] = useState(false);
   const isEdit = Boolean(editing);
+  const draftKey = isEdit ? `edit-bill-${editing.id}` : billDraftKey(kind, projectId);
   // a bill made from a project stage takes its agency, project and amount from that stage
   const fromStage = Boolean(editing?.stageId);
   const fixedProject = Boolean(projectId) || fromStage;
@@ -166,6 +172,7 @@ export function BillFormModal({ isOpen, onClose, onSaved, kind = 'agency', agenc
     setSaving(true);
     try {
       await paymentService.updateAgencyPayout(editing.id, body);
+      clearDraft(draftKey);
       toast.success(`${isVendor ? 'Vendor' : 'Agency'} bill updated`);
       onSaved?.();
       onClose();
@@ -216,6 +223,7 @@ export function BillFormModal({ isOpen, onClose, onSaved, kind = 'agency', agenc
       }
       if (isDebug()) await paymentService.createAgencyPayout({ ...body, agencyId: partyId, projectId: form.projectId });
       else await apiClient.post('/payments/agency-payouts/', { ...body, agencyId: Number(plainId(partyId)) });
+      clearDraft(draftKey);
       toast.success(`${isVendor ? 'Vendor' : 'Agency'} bill recorded`);
       onSaved?.();
       onClose();
@@ -252,6 +260,7 @@ export function BillFormModal({ isOpen, onClose, onSaved, kind = 'agency', agenc
       }
     >
       <form id="bill-form" onSubmit={save} className="space-y-6">
+        <FormDraft formKey={draftKey} data={{ ...form, proof: undefined, proofName: undefined }} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
         <BillField
           label={isVendor ? 'Vendor' : 'Subcontractor Agency'}
           required
@@ -439,6 +448,7 @@ export function LabourFormModal({ isOpen, onClose, onSaved, projects = [], proje
     try {
       if (isDebug()) await paymentService.createLabourPayout({ ...body, projectId: form.projectId });
       else await apiClient.post('/payments/labour/', body);
+      clearDraft(labourDraftKey(projectId));
       toast.success('Labour payout recorded');
       onSaved?.();
       onClose();
@@ -469,6 +479,7 @@ export function LabourFormModal({ isOpen, onClose, onSaved, projects = [], proje
       }
     >
       <form id="labour-form" onSubmit={save} className="space-y-6">
+        <FormDraft formKey={labourDraftKey(projectId)} data={form} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
         <div className="grid grid-cols-1 gap-x-6 gap-y-6 sm:grid-cols-2">
           <Field label="Employee name" required>
             <Input value={form.employeeName} onChange={(e) => set({ employeeName: e.target.value })} className="w-full" />

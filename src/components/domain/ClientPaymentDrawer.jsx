@@ -11,6 +11,7 @@ import DateInput from '../ui/DateInput';
 import Select from '../ui/Select';
 import { Badge } from '../ui/Badge';
 import { EditIcon, ReceiptIcon, SaveIcon } from '../ui/icons';
+import FormDraft, { clearDraft } from './FormDraft';
 
 /**
  * One client installment: what it is, what has been paid towards it (each payment on its own line), the rest of the
@@ -121,6 +122,7 @@ export function ClientPaymentDrawer({
     setSaving(true);
     try {
       const saved = await paymentService.recordInstallmentPayment(item.id, form);
+      clearDraft(`client-payment-${item.id}`);
       const label = CLIENT_STATUS[saved?.status]?.label || 'Recorded';
       toast.success(`Payment of ${formatCurrency(amount)} recorded. ${item.title} is now ${label.toLowerCase()}.`);
       await onRecorded?.(saved);
@@ -212,6 +214,7 @@ export function ClientPaymentDrawer({
 
             {canManage && owed > 0 && (
               <form onSubmit={save} className="rounded-lg border border-border bg-card px-4 py-3 space-y-3">
+                <FormDraft formKey={`client-payment-${item.id}`} data={form} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">Record a payment</h3>
                   <p className="text-[11px] text-muted-foreground mt-0.5">

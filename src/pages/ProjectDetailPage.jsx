@@ -9,7 +9,7 @@ import { taskService } from '../services/taskService';
 import { isDebug } from '../config/env';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { usePermission } from '../hooks/usePermission';
+import { usePermission, useCanSeeStages } from '../hooks/usePermission';
 import { ROLES, ROLE_LABELS } from '../config/roles';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { calculateProgress, isStageLate, TODAY_STR } from '../utils/progress';
@@ -49,6 +49,7 @@ import ProjectExpenseBillTab from '../components/domain/ProjectExpenseBillTab';
 import ProjectPaymentsTab from '../components/domain/ProjectPaymentsTab';
 import ProjectDsrTab from '../components/domain/ProjectDsrTab';
 import ProjectOtherExpensesTab from '../components/domain/ProjectOtherExpensesTab';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 
 const DETAIL_TASK_KANBAN_COLUMNS = [
@@ -67,6 +68,7 @@ export function ProjectDetailPage() {
   const canEditDates = usePermission('stages.editDates');
   const canUpdateStatus = usePermission('stages.updateStatus');
   const canEditProjectStages = usePermission('stages.editProjectStages');
+  const showStages = useCanSeeStages(); // an employee does not see the stages; the manager runs them
   const canManageTasks = usePermission('tasks.create');
   const canSeeMoney = usePermission('payments.labour.manage');
   const canClientPayments = usePermission('payments.client.manage');
@@ -244,6 +246,10 @@ export function ProjectDetailPage() {
     fetchData();
   }, [id, currentUser]);
 
+  useDraftOpener(`edit-project-details-${id}`, 'Edit project', openEditProject);
+  useDraftOpener(`project-team-${id}`, 'Assign team', () => setIsTeamModalOpen(true));
+  useDraftOpener(`new-stage-${id}`, 'Add stage', () => setIsAddStageOpen(true));
+
   if (loading || !project) {
     return (
       <div className="p-12 text-center text-xs text-text-muted">
@@ -258,7 +264,7 @@ export function ProjectDetailPage() {
   // Tabs config
   const projectTabs = [
     { id: 'overview', label: 'Overview' },
-    { id: 'timeline', label: 'Stages & Timeline', count: stages.length },
+    ...(showStages ? [{ id: 'timeline', label: 'Stages & Timeline', count: stages.length }] : []),
     { id: 'dsr', label: 'Daily Reports' },
     // money in (from the client) and money out (the expense bill) are kept apart, so nothing shows twice
     ...(canClientPayments ? [{ id: 'payments', label: 'Payments' }] : []),
@@ -374,6 +380,7 @@ export function ProjectDetailPage() {
         }
       );
       setProject({ ...updated });
+      clearDraft(`edit-stage-${editingStage.id}`);
       setEditingStage(null);
       toast.success(`Stage ${stageFormData.name} updated successfully`);
     } catch (err) {
@@ -404,6 +411,7 @@ export function ProjectDetailPage() {
       });
       setProject({ ...updated });
       setIsTeamModalOpen(false);
+      clearDraft(`project-team-${id}`);
       toast.success('Project team assignments updated');
     } catch (err) {
       toast.error('Failed to update project team');
@@ -411,7 +419,7 @@ export function ProjectDetailPage() {
   };
 
   // Edit project details from the detail page
-  const openEditProject = () => {
+  function openEditProject() {
     if (!project) return;
     setProjectForm({
       name: project.name || '',
@@ -426,7 +434,7 @@ export function ProjectDetailPage() {
     });
     setContactErrors([]);
     setIsEditingProject(true);
-  };
+  }
 
   const handleSaveProject = async (e) => {
     e.preventDefault();
@@ -448,6 +456,7 @@ export function ProjectDetailPage() {
       });
       setProject({ ...project, ...updated });
       setIsEditingProject(false);
+      clearDraft(`edit-project-details-${id}`);
       toast.success('Project details updated');
     } catch (err) {
       toast.error('Failed to update project details');
@@ -492,6 +501,7 @@ export function ProjectDetailPage() {
     const saved = await projectService.updateProjectStages(project.id, newStagesList);
     setProject((prev) => ({ ...prev, stages: saved?.stages || newStagesList }));
     setIsAddStageOpen(false);
+    clearDraft(`new-stage-${id}`);
     toast.success(`Added stage "${newStage.name}" to project!`);
   };
 
@@ -825,7 +835,8 @@ export function ProjectDetailPage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span className="font-semibold text-foreground">
-                  Averaged Across 12 Stages: <strong className="text-primary font-bold">{progress}%</strong>
+                  {showStages ? 'Averaged Across 12 Stages' : 'Overall progress'}:{' '}
+                  <strong className="text-primary font-bold">{progress}%</strong>
                 </span>
               </div>
               <ProgressBar
@@ -834,6 +845,7 @@ export function ProjectDetailPage() {
                 size="lg"
                 color={progress > 70 ? 'success' : 'primary'}
               />
+              {showStages && (
               <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-text-muted pt-2 border-t border-border">
                 <span>
                   Total Stages: <strong className="text-text-main">{stages.length}</strong>
@@ -857,6 +869,7 @@ export function ProjectDetailPage() {
                   </strong>
                 </span>
               </div>
+              )}
             </div>
           </Card>
 
@@ -982,7 +995,7 @@ export function ProjectDetailPage() {
       )}
 
       {/* TAB 2: STAGES & TIMELINE */}
-      {activeTab === 'timeline' && (
+      {activeTab === 'timeline' && showStages && (
         <div className="pt-4 sm:pt-6 space-y-6 sm:space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-border/40">
             <div>
@@ -1108,6 +1121,7 @@ export function ProjectDetailPage() {
         }
       >
         <form onSubmit={handleSaveStage} className="space-y-4">
+          <FormDraft formKey={`edit-stage-${editingStage?.id}`} data={stageFormData} onRestore={(saved) => setStageFormData((prev) => ({ ...prev, ...saved }))} />
           <Input
             label="Stage Title"
             required
@@ -1199,6 +1213,7 @@ export function ProjectDetailPage() {
         }
       >
         <form onSubmit={handleSaveTeam} className="space-y-4">
+          <FormDraft formKey={`project-team-${id}`} data={teamForm} onRestore={(saved) => setTeamForm((prev) => ({ ...prev, ...saved }))} />
           <AssigneePicker
             label="Site Supervisors"
             roleFilter={ROLES.SUPERVISOR}
@@ -1239,6 +1254,7 @@ export function ProjectDetailPage() {
         }
       >
         <form onSubmit={handleAddProjectStage} className="space-y-4">
+          <FormDraft formKey={`new-stage-${id}`} data={newStageForm} onRestore={(saved) => setNewStageForm((prev) => ({ ...prev, ...saved }))} />
           <Input
             label="Stage Name"
             required
@@ -1344,6 +1360,7 @@ export function ProjectDetailPage() {
         }
       >
         <form onSubmit={handleSaveProject} className="space-y-4 py-1">
+          <FormDraft formKey={`edit-project-details-${id}`} data={projectForm} onRestore={(saved) => setProjectForm((prev) => ({ ...prev, ...saved }))} />
           <Input label="Project Name" value={projectForm.name} onChange={(e) => setProjectForm({ ...projectForm, name: e.target.value })} required />
           <Input label="Site Address" value={projectForm.siteAddress} onChange={(e) => setProjectForm({ ...projectForm, siteAddress: e.target.value })} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

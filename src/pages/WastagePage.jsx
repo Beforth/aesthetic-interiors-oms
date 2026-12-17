@@ -21,6 +21,7 @@ import { wastageService } from '../services/wastageService';
 import { compressImage } from '../utils/dsr';
 import { formatDate } from '../utils/formatters';
 import { formatRupees } from '../utils/money';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 const WASTED_BY = [
   { value: 'employee', label: 'Employee' },
@@ -88,6 +89,7 @@ function WastageForm({ isOpen, onClose, onSaved }) {
         reason: form.reason.trim(),
         photo: form.photo,
       });
+      clearDraft('new-wastage');
       toast.success('Wastage recorded');
       onSaved();
     } catch (cause) {
@@ -115,6 +117,7 @@ function WastageForm({ isOpen, onClose, onSaved }) {
       }
     >
       <form id="wastage-form" onSubmit={save} noValidate className="space-y-4 py-1">
+        <FormDraft formKey="new-wastage" data={{ ...form, photo: undefined, photoName: undefined }} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
         {error && <Alert type="danger" title="Please check">{error}</Alert>}
         <Input label="What was wasted?" required value={form.item} maxLength={255} placeholder="For example: floor tiles" onChange={(e) => set({ item: e.target.value })} />
         <div className="grid grid-cols-2 gap-3">
@@ -214,6 +217,7 @@ export function WastagePage() {
   const [viewing, setViewing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
+  useDraftOpener('new-wastage', 'Record wastage', () => setAdding(true));
 
   const load = useCallback(() => {
     setError('');

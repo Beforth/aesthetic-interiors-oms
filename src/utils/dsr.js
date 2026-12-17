@@ -37,6 +37,17 @@ export function formatDuration(minutes) {
 const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
 /** Builds a CSV (one row per entry) from DSR entries, newest columns as the table shows them. */
+/** "Wed, 17 Dec" for a YYYY-MM-DD date (the day headings of the daily reports). */
+export function formatShortDate(dateStr) {
+  if (!dateStr) return '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
 export function entriesToCsv(entries) {
   const header = ['Date', 'Person', 'Role', 'Task', 'Project', 'Category', 'Minutes', 'Time', 'Status', 'Note', 'Attachments', 'Source'];
   const rows = entries.map((e) => [
