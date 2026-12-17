@@ -90,6 +90,7 @@ export function AddExpenseView({ employeeOptions, projectOptions = [], onBack, o
           return { ...p, category, title: p.title.trim() || category || 'Expense' };
         }),
       });
+      clearDraft('new-expense');
     } catch (err) {
       toast.error(err?.message || 'Failed to save expense claim');
     } finally {

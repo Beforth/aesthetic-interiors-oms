@@ -1,7 +1,7 @@
 import { TimePicker, formatTo12HourTime, normalizeTo24HourTime } from '../components/ui/TimePicker';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { attendanceService, calculateDistanceMeters, cleanLocationName, formatIndianTime, getIndianTime12h, to24h } from '../services/attendanceService';
+import { parsePlaceholder, attendanceService, calculateDistanceMeters, cleanLocationName, formatIndianTime, getIndianTime12h, to24h } from '../services/attendanceService';
 import { projectService } from '../services/projectService';
 import { userService } from '../services/userService';
 import { useAuth } from '../context/AuthContext';
@@ -52,11 +52,13 @@ import {
 } from '../components/ui/icons';
 import DateInput from '../components/ui/DateInput';
 import NumberInput from '../components/ui/NumberInput';
+import ApproveAttendanceModal from '../components/domain/ApproveAttendanceModal';
 import SelectField from '../components/ui/SelectField';
 import StepperInput from '../components/ui/StepperInput';
 import { Slider } from '../components/ui/befui-slider';
 import Textarea from '../components/ui/Textarea';
 import TimeInput from '../components/ui/TimeInput';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 /** Today as DD-MM-YYYY, the format of the Daily attendance date box. */
 function todayDdMmYyyy() {
@@ -338,6 +340,7 @@ export function AttendancePage({ defaultTab }) {
   const [requestToDate, setRequestToDate] = useState('');
   const [requestSortOrder, setRequestSortOrder] = useState('desc'); // 'desc' (newest first) | 'asc'
   const [selectedViewRequest, setSelectedViewRequest] = useState(null);
+  const [approvingRequest, setApprovingRequest] = useState(null); // Approve opens Mark for Staff, filled in from it
   const [requestTypeFilter, setRequestTypeFilter] = useState('ALL');
   const [requestCurrentPage, setRequestCurrentPage] = useState(1);
   const [requestPageSize, setRequestPageSize] = useState(10);
@@ -445,6 +448,8 @@ export function AttendancePage({ defaultTab }) {
     }));
     setIsMarkStaffModalOpen(true);
   };
+
+  useDraftOpener('mark-staff', 'Mark attendance for staff', openPunchModal);
 
   const requestMetrics = useMemo(() => {
     const total = requestsList.length;
@@ -1198,6 +1203,7 @@ export function AttendancePage({ defaultTab }) {
       });
       const markedDate = staffMarkForm.date;
       const punchActionLabel = staffMarkForm.punchType === 'out' ? 'Punch Out' : 'Punch In';
+      clearDraft('mark-staff');
       toast.success(`${punchActionLabel} recorded for ${user.name}`);
       setIsMarkStaffModalOpen(false);
 
@@ -1248,6 +1254,7 @@ export function AttendancePage({ defaultTab }) {
     }
     try {
       await attendanceService.addLeaveType(leaveTypeForm);
+      clearDraft('new-leave-type');
       toast.success(`Leave category "${leaveTypeForm.name}" created`);
       setIsAddLeaveTypeOpen(false);
       setLeaveTypeForm({
@@ -1322,6 +1329,7 @@ export function AttendancePage({ defaultTab }) {
         requestedCheckIn: requestForm.requestedCheckIn || undefined,
         requestedCheckOut: requestForm.requestedCheckOut || undefined,
       });
+      clearDraft('attendance-request-staff');
       toast.success('Attendance request submitted successfully');
       setIsRequestModalOpen(false);
       setRequestSubmitError(null);
@@ -1391,6 +1399,14 @@ export function AttendancePage({ defaultTab }) {
     }
   };
 
+  // the day was saved and the request approved in the pop-up
+  const handleRequestApproved = () => {
+    if (selectedViewRequest?.id === approvingRequest?.id) setSelectedViewRequest(null);
+    setApprovingRequest(null);
+    loadData();
+    loadRequests(true);
+  };
+
   const handleDeleteRequest = (id) => setRequestPendingDelete(id);
 
   const confirmDeleteRequest = () => {
@@ -1419,6 +1435,7 @@ export function AttendancePage({ defaultTab }) {
     try {
       await attendanceService.correctAttendance(correctionTarget.id, correctionData);
       toast.success('Attendance record updated');
+      clearDraft(`correct-${correctionTarget.id}`);
       setCorrectionTarget(null);
       loadData();
     } catch (err) {
@@ -2128,7 +2145,7 @@ export function AttendancePage({ defaultTab }) {
                       <div className="inline-flex items-center justify-center gap-2 whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => handleDecideRequest(req.id, 'approve')}
+                          onClick={() => setApprovingRequest(req)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-success/10 text-success border border-success/30 hover:bg-success/20 transition-colors cursor-pointer"
                           title="Approve Request"
                         >
@@ -2490,6 +2507,9 @@ export function AttendancePage({ defaultTab }) {
         </form>
       </Modal>
 
+      {/* Approving a request: Mark for Staff, filled in from what the person asked */}
+      <ApproveAttendanceModal request={approvingRequest} onClose={() => setApprovingRequest(null)} onApproved={handleRequestApproved} />
+
       {/* MODAL 2: Mark attendance for staff */}
       <Modal
         isOpen={isMarkStaffModalOpen}
@@ -2520,6 +2540,7 @@ export function AttendancePage({ defaultTab }) {
         }
       >
         <form id="mark-staff-form" onSubmit={handleMarkForStaffSubmit} className="space-y-5">
+          <FormDraft formKey="mark-staff" data={staffMarkForm} onRestore={(saved) => setStaffMarkForm((prev) => ({ ...prev, ...saved }))} />
           {staffMarkSubmitError && (
             <Alert
               type="danger"
@@ -2640,6 +2661,7 @@ export function AttendancePage({ defaultTab }) {
         title="Add Leave Type"
       >
         <form onSubmit={handleAddLeaveType} className="space-y-4 text-xs">
+          <FormDraft formKey="new-leave-type" data={leaveTypeForm} onRestore={(saved) => setLeaveTypeForm((prev) => ({ ...prev, ...saved }))} />
           <div className="space-y-1">
             <label className="block text-[11px] font-bold text-muted-foreground uppercase">Leave Type Title</label>
             <Input
@@ -2719,6 +2741,7 @@ export function AttendancePage({ defaultTab }) {
           title={`Correct Attendance Entry • ${correctionTarget.userName}`}
         >
           <div className="space-y-4 text-xs">
+            <FormDraft formKey={`correct-${correctionTarget.id}`} data={correctionData} onRestore={(saved) => setCorrectionData((prev) => ({ ...prev, ...saved }))} />
             <div className="space-y-1">
               <label className="block text-[11px] font-bold text-muted-foreground uppercase">Status</label>
               <SelectField
@@ -2858,6 +2881,7 @@ export function AttendancePage({ defaultTab }) {
           size="md"
         >
           <form onSubmit={handleSubmitRequest} className="space-y-4 text-xs">
+            <FormDraft formKey="attendance-request-staff" data={requestForm} onRestore={(saved) => setRequestForm((prev) => ({ ...prev, ...saved }))} />
             {/* Red Alert / Error Box */}
             {requestSubmitError && (
               <div
@@ -3316,7 +3340,7 @@ export function AttendancePage({ defaultTab }) {
                   <Button
                     variant="primary"
                     size="sm"
-                    onClick={() => handleDecideRequest(selectedViewRequest.id, 'approve')}
+                    onClick={() => setApprovingRequest(selectedViewRequest)}
                   >
                     Approve Request
                   </Button>

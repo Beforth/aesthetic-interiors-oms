@@ -29,7 +29,6 @@ const LINES = [
   { key: 'late', label: 'Late', value: (day) => orBlank(day.late), className: 'text-warning' },
   { key: 'grace', label: 'Grace used', value: (day) => orBlank(day.grace), className: 'text-muted-foreground' },
   { key: 'early', label: 'Left early', value: (day) => orBlank(day.early), className: 'text-warning' },
-  { key: 'overtime', label: 'Overtime', value: (day) => orBlank(day.overtime), className: 'text-success' },
   { key: 'short', label: 'Short hours', value: (day) => orBlank(day.short), className: 'text-destructive' },
 ];
 
@@ -44,7 +43,6 @@ function PersonHeading({ row }) {
     ['Late', t.lateDays ? `${t.lateDays} day${t.lateDays === 1 ? '' : 's'} (${hours(t.late)})` : '0'],
     ['Grace used', hours(t.grace)],
     ['Left early', hours(t.early)],
-    ['Overtime', hours(t.overtime)],
     ['Short', hours(t.short)],
     ['Half day', t.halfDay],
     ['Not marked', t.notMarked],

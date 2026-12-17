@@ -24,7 +24,7 @@ import { CalendarDaysIcon, ClockIcon, CheckCircleIcon, ReceiptIcon } from '../co
 import DateInput from '../components/ui/DateInput';
 import SelectField from '../components/ui/SelectField';
 import Textarea from '../components/ui/Textarea';
-import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 const LEAVE_BALANCE_URL = '/reports/leave-balance/';
 const PAYMENT_SHEET_URL = '/reports/payment-sheet/';
@@ -166,6 +166,7 @@ export function LeavePayslipsPage() {
 
   // Modals state
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
+  useDraftOpener('payslip-leave', 'Leave request', () => setIsApplyModalOpen(true));
   const [applyForm, setApplyForm] = useState({
     leaveType: 'Privileged Leave',
     startDate: new Date().toISOString().split('T')[0],

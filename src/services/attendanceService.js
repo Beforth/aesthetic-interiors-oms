@@ -311,7 +311,6 @@ const mockAttendanceService = {
       shiftEnd: office.officeEndTime || '18:30',
       graceMinutes: Number(office.gracePeriodMinutes ?? 15),
       halfDayBelowMinutes: 240,
-      overtimeMinMinutes: 30,
     };
   },
 
@@ -987,7 +986,7 @@ function fromApiRequest(request) {
 }
 
 /** 'ph-12-2026-10-27' -> the person and day of a roster row that has no record yet. */
-function parsePlaceholder(id) {
+export function parsePlaceholder(id) {
   const match = /^ph-(.+)-(\d{4}-\d{2}-\d{2})$/.exec(String(id));
   if (!match) return null;
   const parsedNum = Number(match[1]);
@@ -1022,7 +1021,7 @@ const DAILY_LABELS = {
   present: 'Present',
   late: 'Late',
   'half-day': 'Half Day',
-  overtime: 'Overtime',
+  overtime: 'Present', // overtime is off for now: such a day is a day worked
   absent: 'Absent',
   leave: 'Leave',
   'not-marked': 'Not marked',
@@ -1034,7 +1033,6 @@ const DAY_STATUS = {
   Present: 'present',
   Late: 'late',
   'Half Day': 'half-day',
-  Overtime: 'overtime',
   Absent: 'absent',
   Leave: 'leave',
   'Unmarked Working Days': null,
@@ -1273,10 +1271,11 @@ const liveAttendanceService = {
     }
   },
 
-  async decideRequest(id, decision) {
+  /** `details` (approve only): what the approver checked: { date, checkInTime, checkOutTime, place, note }. */
+  async decideRequest(id, decision, details) {
     // a request saved only in this browser (`req-…`) is decided here; a server request must succeed on the server
     if (String(id).startsWith('req-')) return mockAttendanceService.decideRequest(id, decision);
-    const res = await apiClient.post(`${BASE}/requests/${id}/${decision === 'approve' ? 'approve' : 'reject'}/`);
+    const res = await apiClient.post(`${BASE}/requests/${id}/${decision === 'approve' ? 'approve' : 'reject'}/`, details);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('osm_attendance_requests_updated', { detail: { id, decision } }));
       window.dispatchEvent(new CustomEvent('osm_attendance_updated'));
@@ -1396,7 +1395,6 @@ const liveAttendanceService = {
       checkIn: to12h(row.checkIn) || '—',
       checkOut: to12h(row.checkOut) || '—',
       hoursWorked: row.hoursWorked ?? 0,
-      overtimeHrs: row.overtimeHrs ?? 0,
     }));
   },
 
@@ -1412,7 +1410,7 @@ const liveAttendanceService = {
   /** The days behind one number of the summary. `category` is the dialog's label ("Late", "Half Day"...). */
   async getSummaryDays({ userId, month, category }) {
     // the money columns open the days they come from
-    const base = { 'Late Penalty': 'Late', 'Overtime Amount': 'Overtime' }[category] || category;
+    const base = { 'Late Penalty': 'Late' }[category] || category;
     const key = { 'Unmarked Working Days': 'unmarked', 'Half Day': 'half-day' }[base] || String(base).toLowerCase();
     const days = await apiClient.get(`${BASE}/summary/days/${query({ user: userId, month, category: key })}`);
     return days.map((day) => ({
@@ -1423,7 +1421,6 @@ const liveAttendanceService = {
       checkIn: to12h(day.checkIn),
       checkOut: to12h(day.checkOut),
       hoursWorked: day.hoursWorked ?? 0,
-      overtimeHrs: day.overtimeHrs ?? 0,
     }));
   },
 

@@ -16,6 +16,7 @@ import {
   entriesToCsv,
   formatDuration,
   formatFileSize,
+  formatShortDate,
   parseDuration,
   compressImage,
 } from '../utils/dsr';
@@ -43,6 +44,7 @@ import DsrAttachmentUploader from '../components/dsr/DsrAttachmentUploader';
 import EmployeeDsrCards from '../components/dsr/EmployeeDsrCards';
 import DsrPhotoLightboxModal from '../components/dsr/DsrPhotoLightboxModal';
 import DsrPhotoActionMenu from '../components/dsr/DsrPhotoActionMenu';
+import DsrStatusPill from '../components/dsr/DsrStatusPill';
 import { Avatar } from '../components/ui/avatar';
 import { Badge } from '../components/ui/badge';
 import {
@@ -62,7 +64,7 @@ import {
   PlusIcon,
   MoreIcon,
 } from '../components/ui/icons';
-import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 const STORAGE_KEY = 'osm_dsr_entries_v2';
 
@@ -95,28 +97,7 @@ const EMPTY_FORM = {
   attachments: [],
 };
 
-/**
- * Minimal status pill conforming strictly to BefUI & design.md tokens
- */
-function StatusPill({ status }) {
-  const label = DSR_STATUSES.find((x) => x.value === status)?.label || status;
-  const isDone = status === 'completed';
-  const isBlocked = status === 'blocked';
-
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap border ${
-        isDone
-          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20'
-          : isBlocked
-          ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20'
-          : 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20'
-      }`}
-    >
-      {label}
-    </span>
-  );
-}
+const StatusPill = DsrStatusPill;
 
 function rangeFor({ period, from, to }) {
   if (from || to) return { start: from, end: to };
@@ -126,16 +107,6 @@ function rangeFor({ period, from, to }) {
   if (period === '7d') return { start: dateDaysAgo(6), end: today };
   if (period === '30d') return { start: dateDaysAgo(29), end: today };
   return { start: '', end: '' };
-}
-
-function formatShortDate(dateStr) {
-  if (!dateStr) return '';
-  const [y, m, d] = dateStr.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  });
 }
 
 function longDayLabel(dateStr) {
@@ -479,6 +450,8 @@ export function DailyReportsPage() {
   };
 
   const closeForm = () => setFormOpen(false);
+  useDraftOpener('new-dsr', 'Daily report entry', openAdd);
+  const draftKey = editing ? `edit-dsr-${editing.id}` : 'new-dsr';
 
   const submitForm = async (e) => {
     e.preventDefault();
@@ -517,9 +490,9 @@ export function DailyReportsPage() {
         } else {
           await dsrService.createEntry(values, projectList);
           clearFilters();
-          clearDraft('new-dsr');
           toast.success('Work added');
         }
+        clearDraft(draftKey);
         setFormOpen(false);
         refresh();
       } catch (err) {
@@ -550,9 +523,9 @@ export function DailyReportsPage() {
       };
       updateEntries((prev) => [newEntry, ...prev]);
       clearFilters();
-      clearDraft('new-dsr');
       toast.success('Work added');
     }
+    clearDraft(draftKey);
     setFormOpen(false);
   };
 
@@ -1253,13 +1226,11 @@ export function DailyReportsPage() {
         }
       >
         <form id="dsr-form" onSubmit={submitForm} className="space-y-4" noValidate>
-          {!editing && (
-            <FormDraft
-              formKey="new-dsr"
-              data={{ ...form, attachments: undefined }}
-              onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))}
-            />
-          )}
+          <FormDraft
+            formKey={draftKey}
+            data={{ ...form, attachments: undefined }}
+            onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))}
+          />
           <Input
             label="What did you work on?"
             required

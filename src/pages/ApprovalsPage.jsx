@@ -3,6 +3,7 @@ import { useToast } from '../context/ToastContext';
 import { approvalService } from '../services/approvalService';
 
 import Button from '../components/ui/Button';
+import ApproveAttendanceModal from '../components/domain/ApproveAttendanceModal';
 import Modal from '../components/ui/Modal';
 import Drawer from '../components/ui/Drawer';
 import Textarea from '../components/ui/Textarea';
@@ -197,7 +198,18 @@ export function ApprovalsPage() {
 
   // ── decision / delete handlers ──
 
-  const openDecision = (item, action) => { setDetails(null); setDecision({ item, action }); setNote(''); };
+  // an attendance request is approved in Mark for Staff, filled in from what the person asked
+  const [approvingRequest, setApprovingRequest] = useState(null);
+
+  const openDecision = (item, action) => {
+    setDetails(null);
+    if (item.kind === 'attendance_request' && action === 'approve') {
+      setApprovingRequest({ id: String(item.id).split('-').pop() });
+      return;
+    }
+    setDecision({ item, action });
+    setNote('');
+  };
 
   const submitDecision = async () => {
     if (!decision) return;
@@ -483,6 +495,12 @@ export function ApprovalsPage() {
           <strong>{deleteTarget?.kindLabel?.toLowerCase() || 'record'}</strong> stays intact and can still be managed on its own page.
         </p>
       </Modal>
+
+      <ApproveAttendanceModal
+        request={approvingRequest}
+        onClose={() => setApprovingRequest(null)}
+        onApproved={() => { setApprovingRequest(null); reload(); }}
+      />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { canSeeStages } from '../../hooks/usePermission';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -34,6 +35,7 @@ import {
   LogOutIcon,
   PlusIcon,
 } from '../ui/icons';
+import { useDraftOpener } from './FormDraft';
 
 const NO_TIME = new Set(['', '-', '—', null, undefined]);
 const hasTime = (value) => !NO_TIME.has(value);
@@ -132,6 +134,7 @@ export function PersonalDashboard() {
   const [loading, setLoading] = useState(true);
   const [punching, setPunching] = useState(false);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
+  useDraftOpener(hasPermission('tasks.create') ? 'new-task' : 'employee-task', 'New task', () => setIsTaskModalOpen(true));
   const [confirmOut, setConfirmOut] = useState(false);
 
   const load = useCallback(async () => {
@@ -431,7 +434,7 @@ export function PersonalDashboard() {
             ) : (
               <ul className="divide-y divide-border">
                 {projects.slice(0, 5).map((project) => {
-                  const stage = currentStage(project);
+                  const stage = canSeeStages(hasPermission) ? currentStage(project) : null; // employees are not shown stages
                   return (
                     <li key={project.id} className="flex items-center justify-between gap-3 py-2.5">
                       <button

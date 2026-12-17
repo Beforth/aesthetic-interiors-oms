@@ -542,19 +542,11 @@ async function fetchBackendRows() {
   return Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
 }
 
-// A successful clear in this session means an empty reply is genuinely empty;
-// without this, the local sample rows would come straight back after "Delete All".
-let backendFeedCleared = false;
-
-/** Use the server feed when it has rows; otherwise keep the local sample data. */
+/** The server's list, also when it is empty; the local sample data only when the server cannot be reached. */
 async function loadBackendNotifications(currentUser, hasPermission) {
   try {
     const rows = await fetchBackendRows();
-    if (rows.length > 0) {
-      backendFeedCleared = false;
-      return filterVisibleNotifications(rows.map(normalizeNotification), currentUser, hasPermission);
-    }
-    if (backendFeedCleared) return [];
+    return filterVisibleNotifications(rows.map(normalizeNotification), currentUser, hasPermission);
   } catch (error) {
     console.warn('Notifications backend unavailable; using local data', error);
   }
@@ -601,7 +593,6 @@ const liveNotificationService = {
   async deleteNotification(id) {
     if (isBackendId(id)) {
       await apiClient.delete(`${NOTIFICATIONS_URL}${id}/`);
-      backendFeedCleared = true;
     }
     return mockNotificationService.deleteNotification(id);
   },
@@ -610,7 +601,6 @@ const liveNotificationService = {
     const backendIds = ids.filter(isBackendId);
     if (backendIds.length > 0) {
       await apiClient.post(`${NOTIFICATIONS_URL}clear/`, { ids: backendIds.map(Number) });
-      backendFeedCleared = true;
     }
     return mockNotificationService.deleteNotifications(ids);
   },
@@ -618,7 +608,6 @@ const liveNotificationService = {
   async deleteAllNotifications(category = null) {
     const backendCategory = toBackendCategory(category);
     await apiClient.post(`${NOTIFICATIONS_URL}clear/`, backendCategory ? { category: backendCategory } : {});
-    backendFeedCleared = true;
     return mockNotificationService.deleteAllNotifications(category);
   },
 

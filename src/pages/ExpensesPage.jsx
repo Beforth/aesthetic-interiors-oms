@@ -52,6 +52,7 @@ import {
 } from '../components/ui/icons';
 import MoneyInput from '../components/ui/MoneyInput';
 import Textarea from '../components/ui/Textarea';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 // ---------------------------------------------------------------------------
 // Payment chip renderer — 5 options, pill style, icon + label
@@ -323,6 +324,8 @@ export function ExpensesPage({ mode }) {
 
   // Request Salary Advance window (shared component)
   const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
+  useDraftOpener('new-expense', 'Add expense', () => setIsAddExpenseView(true));
+  useDraftOpener('new-advance', 'Salary advance request', () => setIsAdvanceModalOpen(true));
 
   // Filtered Advances List
   const filteredAdvances = useMemo(() => {
@@ -423,6 +426,7 @@ export function ExpensesPage({ mode }) {
         advances
       );
       await fetchAdvances();
+      clearDraft(`approve-advance-${approvalModal.advance.id}`);
       toast.success(`Advance approved for ${formatCurrency(amt)}`);
       setApprovalModal(null);
       // keep view modal in sync if open
@@ -979,6 +983,7 @@ export function ExpensesPage({ mode }) {
           title="Approve Salary Advance"
         >
           <form onSubmit={handlePartialApprove} className="space-y-4 pt-1">
+            <FormDraft formKey={`approve-advance-${approvalModal?.advance?.id}`} data={approvalForm} onRestore={(saved) => setApprovalForm((prev) => ({ ...prev, ...saved }))} />
             {/* Summary of the request */}
             <div className="p-3 rounded-lg bg-muted/30 border border-border text-xs space-y-1">
               <div className="flex justify-between">

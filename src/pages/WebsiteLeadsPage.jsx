@@ -26,7 +26,7 @@ import {
   UsersIcon,
 } from '../components/ui/icons';
 import MoneyInput from '../components/ui/MoneyInput';
-import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 const LEAD_STATUSES = [
   'New',
@@ -120,6 +120,8 @@ export function WebsiteLeadsPage() {
       .filter((lead) => !String(lead.status || '').toLowerCase().includes('lost'))
       .reduce((sum, lead) => sum + (Number(lead.estimatedBudget) || 0), 0),
   }), [leads]);
+
+  useDraftOpener('new-lead', 'New lead', () => setIsCreateOpen(true));
 
   const handleCreate = async (event) => {
     event.preventDefault();

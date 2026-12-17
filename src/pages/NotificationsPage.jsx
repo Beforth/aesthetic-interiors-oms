@@ -24,12 +24,14 @@ import {
   ChevronRightIcon,
 } from '../components/ui/icons';
 import SearchInput from '../components/ui/SearchInput';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 /**
  * Filter tabs matching user's reference screenshot (Image 1)
  */
 const FILTER_TABS = [
   { id: 'all', label: 'All' },
+  { id: 'tasks', label: 'Tasks' },
   { id: 'attendance', label: 'Attendance' },
   { id: 'shifts', label: 'Shifts' },
   { id: 'leave', label: 'Leave' },
@@ -70,6 +72,8 @@ export function NotificationsPage() {
     category: 'announcements',
     description: '',
   });
+
+  useDraftOpener('new-announcement', 'Announcement', () => setIsAnnouncementModalOpen(true));
 
   // Sync notifications from notificationService factoring role permissions
   const loadNotifications = useCallback(async () => {
@@ -115,7 +119,7 @@ export function NotificationsPage() {
       // 1. Tab category filter
       if (activeTab !== 'all') {
         if (activeTab === 'expenses') {
-          if (item.category !== 'expenses' && item.category !== 'payments') return false;
+          if (item.category !== 'expenses' && item.category !== 'payments' && item.category !== 'claims') return false;
         } else if (activeTab === 'payroll') {
           if (item.category !== 'payroll' && item.category !== 'dsr') return false;
         } else if (item.category !== activeTab) {
@@ -252,6 +256,7 @@ export function NotificationsPage() {
     try {
       await notificationService.addAnnouncement(announcementForm);
       await loadNotifications();
+      clearDraft('new-announcement');
       toast.success('Announcement broadcasted successfully to all staff!');
       setIsAnnouncementModalOpen(false);
       setAnnouncementForm({
@@ -529,6 +534,7 @@ export function NotificationsPage() {
           }
         >
           <form onSubmit={handleCreateAnnouncement} className="space-y-4 py-1 text-xs">
+            <FormDraft formKey="new-announcement" data={announcementForm} onRestore={(saved) => setAnnouncementForm((prev) => ({ ...prev, ...saved }))} />
             <Input
               label="Announcement Title"
               required

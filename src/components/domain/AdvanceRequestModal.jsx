@@ -6,6 +6,7 @@ import DateInput from '../ui/DateInput';
 import MoneyInput from '../ui/MoneyInput';
 import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
+import FormDraft, { clearDraft } from './FormDraft';
 
 const today = () => new Date().toISOString().split('T')[0];
 const EMPTY = () => ({ title: '', amount: '', dateRequired: today(), reason: '' });
@@ -40,6 +41,7 @@ export function AdvanceRequestModal({ isOpen, onClose, onSubmit }) {
     setSaving(true);
     try {
       await onSubmit({ title: form.title.trim(), amount, dateRequired: form.dateRequired, reason: form.reason.trim() });
+      clearDraft('new-advance');
     } catch (err) {
       toast.error(err?.message || 'Failed to submit salary advance');
     } finally {
@@ -52,6 +54,7 @@ export function AdvanceRequestModal({ isOpen, onClose, onSubmit }) {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Request Salary Advance">
       <form onSubmit={submit} className="space-y-4 pt-1">
+        <FormDraft formKey="new-advance" data={form} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
         <div>
           <label className="block text-xs font-medium text-foreground mb-1.5">Title / Purpose *</label>
           <Input

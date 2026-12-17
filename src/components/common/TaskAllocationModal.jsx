@@ -11,6 +11,7 @@ import Select from '../ui/Select';
 import Button from '../ui/Button';
 import FormMultiAssigneeSelect from './FormMultiAssigneeSelect';
 import Textarea from '../ui/Textarea';
+import FormDraft, { clearDraft } from '../domain/FormDraft';
 
 export function TaskAllocationModal({ isOpen, onClose, onTaskAllocated }) {
   const toast = useToast();
@@ -32,20 +33,22 @@ export function TaskAllocationModal({ isOpen, onClose, onTaskAllocated }) {
   useEffect(() => {
     if (isOpen) {
       setFormErrors({});
+      setFormData({
+        title: '',
+        description: '',
+        projectId: '',
+        assignedToIds: [],
+        type: 'on-site',
+        priority: 'medium',
+        dueDate: new Date().toISOString().split('T')[0],
+      });
       Promise.all([projectService.getAllProjects(), userService.getAllUsers()]).then(
         ([projList, userList]) => {
           const validProjects = projList || [];
           setProjects(validProjects);
           setUsers(userList || []);
-          setFormData({
-            title: '',
-            description: '',
-            projectId: validProjects[0]?.id ? String(validProjects[0].id) : '',
-            assignedToIds: [],
-            type: 'on-site',
-            priority: 'medium',
-            dueDate: new Date().toISOString().split('T')[0],
-          });
+          // only the default project: what was typed while the lists loaded stays
+          setFormData((prev) => (prev.projectId ? prev : { ...prev, projectId: validProjects[0]?.id ? String(validProjects[0].id) : '' }));
         }
       );
     }
@@ -100,6 +103,7 @@ export function TaskAllocationModal({ isOpen, onClose, onTaskAllocated }) {
       };
 
       const created = await taskService.createTask(payload);
+      clearDraft('new-task');
       toast.success(`Task "${formData.title}" created successfully`);
 
       // Dispatch global event for live reactivity across all views
@@ -159,6 +163,7 @@ export function TaskAllocationModal({ isOpen, onClose, onTaskAllocated }) {
         noValidate
         className="space-y-4 text-xs"
       >
+        <FormDraft formKey="new-task" data={formData} onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))} />
         {/* Row 1: Task Title */}
         <div>
           <label className="block text-xs font-medium text-foreground mb-1.5">

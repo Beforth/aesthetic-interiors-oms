@@ -20,7 +20,7 @@ import SelectField from '../components/ui/SelectField';
 import Textarea from '../components/ui/Textarea';
 
 const leaveLabel = 'block text-[11px] font-semibold text-muted-foreground';
-import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 const BASE = '/leave';
 const FALLBACK_TYPES = ['Privileged Leave', 'Casual Leave', 'Medical Leave'];
@@ -195,6 +195,7 @@ export function EmployeeLeavePage() {
     setErrors({});
     setIsOpen(true);
   };
+  useDraftOpener('employee-leave', 'Leave request', openForm);
 
   const submit = async (e) => {
     e.preventDefault();

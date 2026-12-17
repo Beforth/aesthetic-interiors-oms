@@ -114,6 +114,12 @@ export const SYSTEM_PERMISSIONS = [
     group: 'Projects, Allocations & Stages',
   },
   {
+    id: 'stages.view',
+    label: 'View Stages & Timeline',
+    hint: 'See a project\'s stages: the Stages & Timeline tab, stage figures, the current stage and overdue-stage alerts. Without it staff see only the overall progress',
+    group: 'Projects, Allocations & Stages',
+  },
+  {
     id: 'stages.updateStatus',
     label: 'Update Stage Progress',
     hint: 'Update stage status (Not Started, In Progress, Completed) (FR-STG-07)',
@@ -244,6 +250,12 @@ export const SYSTEM_PERMISSIONS = [
     group: 'Payments, Labour & Billing',
   },
   {
+    id: 'payments.view',
+    label: 'Open the Payments Tab',
+    hint: 'Shows the Payments tab. Its pages also need Manage Client Billing (Received, Settings) or Manage Labour & Agency Wages (Pay)',
+    group: 'Payments, Labour & Billing',
+  },
+  {
     id: 'payments.labour.viewOwn',
     label: 'View Own Wage Records',
     hint: 'Employee view of own wage logs and advances (SRS 2.2)',
@@ -267,6 +279,12 @@ export const SYSTEM_PERMISSIONS = [
     id: 'payslips.viewOwn',
     label: 'Download Monthly Payslips',
     hint: 'Staff downloads generated monthly salary slips (FR-HR-06)',
+    group: 'HR, Leave & Payslips',
+  },
+  {
+    id: 'payroll.manage',
+    label: 'Run Payroll',
+    hint: 'The full Payroll tab: payroll runs, salary templates, payroll settings, and everyone\'s salary in Settings > Users. Without it the Payroll tab shows only their own payslips',
     group: 'HR, Leave & Payslips',
   },
 
@@ -357,6 +375,7 @@ export const permissionMatrix = {
   'agencies.manage': [A, M],
   'stages.editDates': [A, M],
   'stages.editProjectStages': [A, M],
+  'stages.view': [A, M, S],
   'stages.updateStatus': [A, M, S],
 
   // --- MODULE 3.6: ATTENDANCE & GEOFENCING ---
@@ -386,11 +405,13 @@ export const permissionMatrix = {
   'payments.client.viewOwn': [C],
   'payments.labour.manage': [A, M],
   'payments.labour.viewOwn': [W],
+  'payments.view': [A],
 
   // --- MODULE 3.11: LEAVE & PAYSLIPS ---
   'leave.apply': [A, M, S, W],
   'leave.approve': [A, M],
   'payslips.viewOwn': [A, M, S, W],
+  'payroll.manage': [A],
 
   // --- MODULE 3.12: FILES, PHOTOS & VIDEOS ---
   'files.gallery': [A, M],

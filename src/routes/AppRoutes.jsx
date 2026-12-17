@@ -69,10 +69,10 @@ function DailyReportsRoute() {
   return hasPermission('dsr.submit') || hasPermission('dsr.viewAll') ? <DailyReportsPage /> : <ClientUpdatesPage />;
 }
 
-/** Payroll. Whoever runs payroll (`leave.approve`) gets the full page; everyone else sees only their own payslips. */
+/** Payroll. Whoever runs payroll (`payroll.manage`) gets the full page; everyone else sees only their own payslips. */
 function PayrollRoute() {
   const { hasPermission } = useAuth();
-  return hasPermission('leave.approve') ? <PayslipsPage /> : <MyPayslipsPage />;
+  return hasPermission('payroll.manage') ? <PayslipsPage /> : <MyPayslipsPage />;
 }
 
 /**
@@ -203,24 +203,30 @@ function useShellChildren() {
         <Route
           path="payments/received"
           element={
-            <RoleRoute permissions={['payments.client.manage', 'payments.labour.manage']}>
-              <PaymentsPage mode="received" />
+            <RoleRoute permission="payments.view">
+              <RoleRoute permissions={['payments.client.manage', 'payments.labour.manage']}>
+                <PaymentsPage mode="received" />
+              </RoleRoute>
             </RoleRoute>
           }
         />
         <Route
           path="payments/pay"
           element={
-            <RoleRoute permissions={['payments.client.manage', 'payments.labour.manage']}>
-              <PaymentsPage mode="pay" />
+            <RoleRoute permission="payments.view">
+              <RoleRoute permissions={['payments.client.manage', 'payments.labour.manage']}>
+                <PaymentsPage mode="pay" />
+              </RoleRoute>
             </RoleRoute>
           }
         />
         <Route
           path="payments/settings"
           element={
-            <RoleRoute permissions={['payments.client.manage', 'payments.labour.manage']}>
-              <PaymentsPage mode="settings" />
+            <RoleRoute permission="payments.view">
+              <RoleRoute permissions={['payments.client.manage', 'payments.labour.manage']}>
+                <PaymentsPage mode="settings" />
+              </RoleRoute>
             </RoleRoute>
           }
         />
@@ -313,7 +319,7 @@ function useShellChildren() {
         <Route
           path="payroll"
           element={
-            <RoleRoute permissions={['payslips.viewOwn', 'leave.approve']}>
+            <RoleRoute permissions={['payslips.viewOwn', 'payroll.manage']}>
               <PayrollRoute />
             </RoleRoute>
           }

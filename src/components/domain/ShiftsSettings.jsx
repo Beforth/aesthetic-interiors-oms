@@ -12,6 +12,7 @@ import { Badge } from '../ui/badge';
 import { TimePicker, formatTo12HourTime, normalizeTo24HourTime } from '../ui/TimePicker';
 import { shiftService } from '../../services/shiftService';
 import { useToast } from '../../context/ToastContext';
+import FormDraft, { clearDraft, useDraftOpener } from './FormDraft';
 
 const EMPTY_FORM = { name: '', startTime: '09:00', endTime: '18:00', isActive: true, weeklyOffDays: [6] };
 
@@ -85,6 +86,9 @@ export function ShiftsSettings({ canEdit }) {
     setEditing(shift);
   };
 
+  useDraftOpener('new-shift', 'Add shift', openNew);
+  const draftKey = editing && editing !== 'new' ? `edit-shift-${editing.id}` : 'new-shift';
+
   const validate = () => {
     const next = {};
     if (!form.name.trim()) next.name = 'Enter a shift name.';
@@ -109,6 +113,7 @@ export function ShiftsSettings({ canEdit }) {
         await shiftService.updateShift(editing.id, values);
         toast.success(`Shift "${values.name}" updated`);
       }
+      clearDraft(draftKey);
       setEditing(null);
       await load();
     } catch (err) {
@@ -232,6 +237,7 @@ export function ShiftsSettings({ canEdit }) {
         }
       >
         <div className="space-y-4">
+          <FormDraft formKey={draftKey} data={form} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
           <Input
             label="Shift name"
             required

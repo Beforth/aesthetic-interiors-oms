@@ -5,6 +5,7 @@ import { useToast } from '../../context/ToastContext';
 import { Link } from 'react-router-dom';
 import Icon from '../ui/Icon';
 import Avatar from '../ui/Avatar';
+import ApproveAttendanceModal from './ApproveAttendanceModal';
 import Card from '../ui/Card';
 import { CheckIcon, XIcon } from '../ui/icons';
 import { userService } from '../../services/userService';
@@ -201,6 +202,7 @@ export function HRWorkforceOverview({
           reason: r.reason || '',
           date: r.date || '',
           isLeaveApp: false,
+          request: r,
         }));
       } catch (attErr) {}
 
@@ -250,7 +252,14 @@ export function HRWorkforceOverview({
   const rowKey = (row) => `${row.isLeaveApp ? 'leave' : 'attendance'}-${row.id}`;
   const [decidingKey, setDecidingKey] = useState(null);
 
+  // an attendance request is approved in Mark for Staff, filled in from what the person asked
+  const [approving, setApproving] = useState(null);
+
   const handleDecide = async (row, decision) => {
+    if (!row.isLeaveApp && decision === 'approve') {
+      setApproving(row.request);
+      return;
+    }
     setDecidingKey(rowKey(row));
     try {
       if (row.isLeaveApp) {
@@ -269,6 +278,18 @@ export function HRWorkforceOverview({
       setDecidingKey(null);
     }
   };
+
+  const approveModal = (
+    <ApproveAttendanceModal
+      request={approving}
+      onClose={() => setApproving(null)}
+      onApproved={() => {
+        setApproving(null);
+        loadLeaves();
+        if (onDataRefresh) onDataRefresh();
+      }}
+    />
+  );
 
   const leaveCard = (
     <Card
@@ -379,6 +400,7 @@ export function HRWorkforceOverview({
       </Card>
 
       {leaveCard}
+      {approveModal}
     </div>
   );
 }

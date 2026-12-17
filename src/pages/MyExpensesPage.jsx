@@ -20,6 +20,7 @@ import { Badge } from '../components/ui/Badge';
 import { EyeIcon, UndoIcon } from '../components/ui/icons';
 import AddExpenseView from '../components/domain/AddExpenseView';
 import AdvanceRequestModal from '../components/domain/AdvanceRequestModal';
+import { useDraftOpener } from '../components/domain/FormDraft';
 
 const STATUS = {
   pending: { label: 'Pending', variant: 'warning' },
@@ -96,6 +97,8 @@ export function MyExpensesPage({ mode }) {
     };
   }, [adding]);
   const [advanceOpen, setAdvanceOpen] = useState(false);
+  useDraftOpener('new-expense', 'Add expense', () => setAdding(true));
+  useDraftOpener('new-advance', 'Salary advance request', () => setAdvanceOpen(true));
   const [saving, setSaving] = useState(false);
 
   const [viewing, setViewing] = useState(null); // { kind: 'claim' | 'advance', row }

@@ -33,6 +33,7 @@ import StatusBadge from '../components/ui/StatusBadge';
 import { calculateProgress } from '../utils/progress';
 import { cn } from '../lib/utils';
 import MoneyInput from '../components/ui/MoneyInput';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 const CLIENT_PROJECT_KANBAN_COLUMNS = [
   {
@@ -192,6 +193,7 @@ export function ClientDetailPage() {
       });
       setFormData(payload);
       setIsEditOpen(false);
+      clearDraft(`edit-client-${client.id}`);
       toast.success('Client updated successfully');
     } catch (err) {
       toast.error('Failed to update client');
@@ -210,6 +212,8 @@ export function ClientDetailPage() {
     setIsAddProjectModalOpen(true);
   };
 
+  useDraftOpener(`client-project-${id}`, 'Add project', handleOpenAddProject);
+
   // Submit Add Project
   const handleAddProjectSubmit = async (e) => {
     e.preventDefault();
@@ -226,6 +230,7 @@ export function ClientDetailPage() {
         clientEmail: client.email,
         siteAddress: newProjectData.siteAddress || client.address,
       });
+      clearDraft(`client-project-${id}`);
       toast.success(`Project "${created.name}" created and linked to ${client.name}`);
       setIsAddProjectModalOpen(false);
       fetchData();
@@ -640,6 +645,7 @@ export function ClientDetailPage() {
         }
       >
         <form onSubmit={handleUpdate} className="space-y-4">
+          <FormDraft formKey={`edit-client-${client.id}`} data={formData} onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))} />
           <Input
             label="Client Full Name"
             required
@@ -770,6 +776,7 @@ export function ClientDetailPage() {
         }
       >
         <form onSubmit={handleAddProjectSubmit} className="space-y-4">
+          <FormDraft formKey={`client-project-${id}`} data={newProjectData} onRestore={(saved) => setNewProjectData((prev) => ({ ...prev, ...saved }))} />
           <Input
             label="Project Name"
             required

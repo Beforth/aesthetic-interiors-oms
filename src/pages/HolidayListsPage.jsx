@@ -30,6 +30,7 @@ import SearchInput from '../components/ui/SearchInput';
 import MobileFilters from '../components/ui/MobileFilters';
 import Input from '../components/ui/Input';
 import HolidayTable from '../components/domain/HolidayTable';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 function formatDateDisplay(isoStr) {
   if (!isoStr) return '—';
@@ -213,6 +214,9 @@ export function HolidayListsPage() {
     setTableSearch('');
     setIsCreating(true);
   };
+
+  useDraftOpener('new-holiday-list', 'New holiday list', handleOpenBuilder);
+  const draftKey = editingId ? `edit-holiday-list-${editingId}` : 'new-holiday-list';
 
   // Open Builder to Edit an Existing List
   const handleEditList = (list) => {
@@ -429,6 +433,7 @@ export function HolidayListsPage() {
       return;
     }
 
+    clearDraft(draftKey);
     setIsCreating(false);
     setEditingId(null);
     await reloadLists();
@@ -517,6 +522,20 @@ export function HolidayListsPage() {
             </div>
           </div>
 
+          <FormDraft
+            formKey={draftKey}
+            data={{ formName, fromDate, toDate, weeklyOffDay, merged, builderHolidays, customDate, customName }}
+            onRestore={(saved) => {
+              setFormName(saved.formName);
+              setFromDate(saved.fromDate);
+              setToDate(saved.toDate);
+              setWeeklyOffDay(saved.weeklyOffDay);
+              setMerged(saved.merged);
+              setBuilderHolidays(saved.builderHolidays);
+              setCustomDate(saved.customDate);
+              setCustomName(saved.customName);
+            }}
+          />
           {/* Card 1: Configuration Form & Generator Toolbar */}
           <div className="bg-card border border-border rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
             {/* Row 1: 4 Equal Grid Columns with clean vertical alignment */}

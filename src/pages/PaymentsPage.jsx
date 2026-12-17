@@ -54,6 +54,7 @@ import ClientPaymentDrawer, { ClientStatusBadge, PaymentLines } from '../compone
 import LabourPayoutsPanel from '../components/domain/LabourPayoutsPanel';
 import Tabs from '../components/ui/Tabs';
 import { projectService } from '../services/projectService';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 export function PaymentsPage({ mode }) {
   const { currentUser } = useAuth();
@@ -388,6 +389,7 @@ export function PaymentsPage({ mode }) {
     try {
       await paymentService.payAgencyPayout(payingBill.id, billPayment);
       await refreshAgencyPayouts();
+      clearDraft(`pay-agency-bill-${payingBill.id}`);
       toast.success(`Payment to ${payingBill.agencyName} recorded`);
       setPayingBill(null);
     } catch (err) {
@@ -653,6 +655,7 @@ export function PaymentsPage({ mode }) {
       } else {
         await refreshSchedules();
       }
+      clearDraft(`payment-plan-${paymentForm.projectId}`);
       toast.success('Payment schedule saved. Recorded payments were kept as they are.');
       setIsPaymentModalOpen(false);
     } catch (err) {
@@ -670,6 +673,9 @@ export function PaymentsPage({ mode }) {
   const [editingBill, setEditingBill] = useState(null); // the bill being edited, or null when recording a new one
   const [labourFormOpen, setLabourFormOpen] = useState(false);
   const [labourReload, setLabourReload] = useState(0);
+  useDraftOpener('new-bill-agency', 'Agency bill', () => { setEditingBill(null); setBillFormKind('agency'); });
+  useDraftOpener('new-bill-vendor', 'Vendor bill', () => { setEditingBill(null); setBillFormKind('vendor'); });
+  useDraftOpener('new-labour', 'Labour payout', () => setLabourFormOpen(true));
 
   // ---------------------------------------------------------------------------
   // FULL-SCREEN VIEW: RECORD / EDIT CLIENT PAYMENT PLAN (Received Mode)
@@ -734,6 +740,7 @@ export function PaymentsPage({ mode }) {
         </div>
 
         <form onSubmit={handleSavePaymentForm} className="space-y-6">
+          <FormDraft formKey={`payment-plan-${paymentForm.projectId}`} data={paymentForm} onRestore={(saved) => setPaymentForm((prev) => ({ ...prev, ...saved }))} />
           {/* Step 1: Payment Plan */}
           <div className="rounded-xl border border-border bg-card shadow-2xs overflow-hidden">
             <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-border bg-muted/10">
@@ -1666,6 +1673,7 @@ export function PaymentsPage({ mode }) {
         }
       >
         <form onSubmit={handlePayBill} className="space-y-4">
+          <FormDraft formKey={`pay-agency-bill-${payingBill?.id}`} data={billPayment} onRestore={(saved) => setBillPayment((prev) => ({ ...prev, ...saved }))} />
           <MoneyInput
             label="Amount paid (₹)"
             value={billPayment.amount}

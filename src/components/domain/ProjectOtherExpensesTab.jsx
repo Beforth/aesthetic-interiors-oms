@@ -14,6 +14,7 @@ import Spinner from '../ui/Spinner';
 import EmptyState from '../ui/EmptyState';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { EditIcon, TrashIcon, ReceiptIcon, HistoryIcon } from '../ui/icons';
+import FormDraft, { clearDraft, useDraftOpener } from './FormDraft';
 
 /**
  * A project's "Other Expenses" tab: any cost that is not a stage, an agency or vendor bill or labour (transport,
@@ -39,6 +40,7 @@ function ExpenseModal({ isOpen, editing, projectId, onClose, onSaved }) {
     setForm(editing ? { ...empty, name: editing.name, amount: String(editing.amount), receiptName: editing.receiptName } : empty);
   }, [isOpen, editing]);
 
+  const draftKey = editing ? `edit-project-expense-${editing.id}` : `new-project-expense-${projectId}`;
   const amountChanged = editing && Number(form.amount) !== Number(editing.amount);
   const hasReceipt = form.receipt || (editing?.hasReceipt && !receiptTouched);
 
@@ -68,6 +70,7 @@ function ExpenseModal({ isOpen, editing, projectId, onClose, onSaved }) {
     try {
       if (editing) await portalService.updateOtherExpense(editing.id, body);
       else await portalService.addOtherExpense(projectId, body);
+      clearDraft(draftKey);
       toast.success(editing ? 'Expense updated. The client sees the change.' : 'Expense recorded. The client can see it now.');
       onSaved();
       onClose();
@@ -97,6 +100,7 @@ function ExpenseModal({ isOpen, editing, projectId, onClose, onSaved }) {
       }
     >
       <div className="space-y-4">
+        <FormDraft formKey={draftKey} data={{ name: form.name, amount: form.amount, reason: form.reason }} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
         <Input
           label="Expense name"
           value={form.name}
@@ -156,6 +160,7 @@ export function ProjectOtherExpensesTab({ projectId }) {
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
   const [openHistory, setOpenHistory] = useState(null);
+  useDraftOpener(`new-project-expense-${projectId}`, 'Record expense', () => setModal({ editing: null }));
 
   const load = useCallback(async () => {
     setError('');

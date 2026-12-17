@@ -2,38 +2,36 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '../../services/apiClient';
 import { isDebug } from '../../config/env';
 import { usePermission } from '../../hooks/usePermission';
-import { cn } from '../../lib/utils';
+import { dateDaysAgo } from '../../data/dsr';
 import { formatDate } from '../../utils/formatters';
+import { formatDuration, formatShortDate } from '../../utils/dsr';
 import Button from '../ui/Button';
+import IconButton from '../ui/IconButton';
+import Modal from '../ui/Modal';
+import Table from '../ui/Table';
+import { Avatar } from '../ui/avatar';
 import Select from '../ui/Select';
 import MobileFilters from '../ui/MobileFilters';
 import Input from '../ui/Input';
 import Spinner from '../ui/Spinner';
 import EmptyState from '../ui/EmptyState';
 import { DsrPhotoLightboxModal } from '../dsr/DsrPhotoLightboxModal';
+import DsrPhotoActionMenu from '../dsr/DsrPhotoActionMenu';
+import DsrStatusPill from '../dsr/DsrStatusPill';
 
 /**
  * A project's Daily Reports tab: only the reports logged against this project, by whoever on the team wrote them,
  * newest day first. Filter by person, status or words. People without `dsr.viewAll` see only their own reports,
- * the same rule as the Daily Reports page.
+ * the same rule as the Daily Reports page. Laid out like the Daily Reports page: a table with the day on the left
+ * (phones: day by day, each day a compact table), the eye opens the whole entry.
  */
-
-const STATUS_TONE = {
-  completed: 'bg-success/10 text-success border-success/20',
-  'in progress': 'bg-warning/10 text-warning border-warning/20',
-  blocked: 'bg-destructive/10 text-destructive border-destructive/20',
-};
 
 function titleCase(value) {
   return String(value || '').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function hours(minutes) {
-  const m = Number(minutes) || 0;
-  if (!m) return '';
-  const h = Math.floor(m / 60);
-  return h ? `${h}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`;
-}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const photosOf = (entry) => (entry.attachments || []).filter((a) => a.isImage !== false && a.url);
 
 /** Debug mode keeps reports in the browser; read the ones of this project from there. */
 function localEntries(projectName) {
@@ -68,6 +66,9 @@ export function ProjectDsrTab({ projectId, projectName }) {
   const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
   const [lightbox, setLightbox] = useState({ photos: [], index: 0 });
+  const [viewing, setViewing] = useState(null);
+  const todayStr = dateDaysAgo(0);
+  const yesterdayStr = dateDaysAgo(1);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -106,11 +107,39 @@ export function ProjectDsrTab({ projectId, projectName }) {
     const groups = [];
     shown.forEach((entry) => {
       const last = groups[groups.length - 1];
-      if (last && last.date === entry.date) last.entries.push(entry);
-      else groups.push({ date: entry.date, entries: [entry] });
+      if (last && last.date === entry.date) {
+        last.entries.push(entry);
+        last.minutes += Number(entry.minutes) || 0;
+      } else groups.push({ date: entry.date, entries: [entry], minutes: Number(entry.minutes) || 0 });
     });
     return groups;
   }, [shown]);
+
+  const dayTitle = (date, long = false) =>
+    date === todayStr ? 'Today' : date === yesterdayStr ? 'Yesterday' : long ? formatDate(date) : formatShortDate(date);
+  const daySummary = (day) => `${day.minutes > 0 ? `${formatDuration(day.minutes)} · ` : ''}${plural(day.entries.length, 'entry', 'entries')}`;
+  const openPhotos = (entry, index = 0) => setLightbox({ photos: photosOf(entry), index });
+  const photoCell = (entry) => {
+    const photos = photosOf(entry);
+    return <DsrPhotoActionMenu entry={entry} photo={photos[0] || null} allPhotos={photos} onViewPhoto={openPhotos} />;
+  };
+  const timeCell = (entry) => (entry.minutes > 0 ? formatDuration(entry.minutes) : '—');
+
+  // phones: each day's entries as the shared compact table, the same as the Daily Reports page
+  const phoneColumns = [
+    { key: 'task', header: 'Task', render: (e) => e.task },
+    { key: 'status', header: 'Status', render: (e) => <DsrStatusPill status={e.status} /> },
+    ...(seesEveryone ? [{ key: 'authorName', header: 'Member' }] : []),
+    { key: 'category', header: 'Category', render: (e) => titleCase(e.category) || '—' },
+    { key: 'minutes', header: 'Time', render: timeCell },
+    { key: 'note', header: 'Note', render: (e) => e.note || '—' },
+    { key: 'photo', header: 'Site Photo', render: photoCell },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (e) => <IconButton icon="eye" ariaLabel="View details" size="sm" onClick={() => setViewing(e)} />,
+    },
+  ];
 
   const lightboxItems = lightbox.photos.map((p) => ({ ...p, name: p.caption || p.name || 'Site photo', type: p.type || 'image/jpeg', isImage: true }));
 
@@ -180,58 +209,168 @@ export function ProjectDsrTab({ projectId, projectName }) {
           description="Reports the team logs against this project will appear here."
         />
       ) : (
-        days.map((day) => (
-          <section key={day.date} className="rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-              <h3 className="text-sm font-semibold text-foreground">{formatDate(day.date)}</h3>
-              <span className="text-[11px] text-muted-foreground">
-                {day.entries.length} report{day.entries.length === 1 ? '' : 's'}
-              </span>
+        <>
+          <div className="space-y-3 md:hidden">
+            {days.map((day) => (
+              <section key={day.date} className="space-y-1.5">
+                <h3 className="flex items-baseline justify-between px-1 text-xs font-semibold text-foreground">
+                  {dayTitle(day.date)}
+                  <span className="text-[11px] font-normal text-muted-foreground tabular-nums">{daySummary(day)}</span>
+                </h3>
+                <Table variant="clean" columns={phoneColumns} data={day.entries} pagination={false} />
+              </section>
+            ))}
+          </div>
+
+          <div className="hidden overflow-hidden rounded-xl border border-border bg-card shadow-2xs md:block">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border bg-muted/40 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-[11px]">
+                    <th className="h-9 w-36 border-r border-border px-4 text-center sm:w-44">Date</th>
+                    {seesEveryone && <th className="h-9 w-40 border-r border-border/60 px-4">Member</th>}
+                    <th className="h-9 min-w-[220px] px-4">Task</th>
+                    <th className="h-9 w-28 whitespace-nowrap px-4">Site Photo</th>
+                    <th className="h-9 w-32 whitespace-nowrap px-4">Category</th>
+                    <th className="h-9 w-20 whitespace-nowrap px-4 text-center">Time</th>
+                    <th className="h-9 w-28 whitespace-nowrap px-4 text-center">Status</th>
+                    <th className="h-9 w-20 whitespace-nowrap px-4 text-center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {days.map((day, dayIdx) =>
+                    day.entries.map((entry, rowIdx) => {
+                      const lastOfDay = rowIdx === day.entries.length - 1;
+                      const lastDay = dayIdx === days.length - 1;
+                      return (
+                        <tr
+                          key={entry.id}
+                          className={`group transition-colors hover:bg-muted/30 ${
+                            lastOfDay && !lastDay ? 'border-b-2 border-border' : 'border-b border-border/60'
+                          }`}
+                        >
+                          {rowIdx === 0 && (
+                            <td
+                              rowSpan={day.entries.length}
+                              className="select-none border-r border-border bg-muted/10 px-4 py-3 text-center align-middle"
+                            >
+                              <div className="flex flex-col items-center justify-center">
+                                <span className="text-xs font-bold leading-tight text-foreground sm:text-sm">{dayTitle(day.date)}</span>
+                                <span className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums">{daySummary(day)}</span>
+                              </div>
+                            </td>
+                          )}
+
+                          {seesEveryone && (
+                            <td className="whitespace-nowrap border-r border-border/40 px-4 py-3">
+                              <div className="flex items-center gap-2.5">
+                                <Avatar name={entry.authorName} size="xs" />
+                                <div className="min-w-0">
+                                  <div className="truncate text-xs font-semibold text-foreground">{entry.authorName}</div>
+                                  {entry.authorRole && <div className="text-[10px] text-muted-foreground">{entry.authorRole}</div>}
+                                </div>
+                              </div>
+                            </td>
+                          )}
+
+                          <td className="min-w-0 px-4 py-3">
+                            <span className="line-clamp-2 text-xs font-medium leading-snug text-foreground">{entry.task}</span>
+                            {entry.note && (
+                              <div className="mt-1 flex items-start gap-1.5 text-[11px] text-muted-foreground">
+                                <span className="select-none text-muted-foreground/50">•</span>
+                                <span className="line-clamp-1 italic">{entry.note}</span>
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="whitespace-nowrap px-4 py-3">{photoCell(entry)}</td>
+
+                          <td className="whitespace-nowrap px-4 py-3 text-xs">
+                            {entry.category ? (
+                              <span className="inline-block max-w-full truncate rounded-md border border-border/70 bg-muted/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                {titleCase(entry.category)}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </td>
+
+                          <td className="whitespace-nowrap px-4 py-3 text-center text-xs">
+                            <span className="inline-flex items-center justify-center rounded-md border border-border/80 bg-muted/90 px-2.5 py-0.5 font-mono text-xs font-bold text-foreground tabular-nums">
+                              {timeCell(entry)}
+                            </span>
+                          </td>
+
+                          <td className="whitespace-nowrap px-4 py-3 text-center">
+                            <DsrStatusPill status={entry.status} />
+                          </td>
+
+                          <td className="whitespace-nowrap px-4 py-3 text-center">
+                            <div className="flex items-center justify-center opacity-70 transition-opacity group-hover:opacity-100">
+                              <IconButton icon="eye" ariaLabel="View details" size="sm" onClick={() => setViewing(entry)} />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
-            <ul className="divide-y divide-border">
-              {day.entries.map((entry) => {
-                const photos = (entry.attachments || []).filter((a) => a.isImage !== false && a.url);
-                return (
-                  <li key={entry.id} className="space-y-1.5 px-4 py-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-foreground">{entry.task}</p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {[entry.authorName, entry.authorRole, titleCase(entry.category), hours(entry.minutes)].filter(Boolean).join(' · ')}
-                        </p>
-                      </div>
-                      <span
-                        className={cn(
-                          'inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
-                          STATUS_TONE[entry.status] || 'bg-muted text-muted-foreground border-border'
-                        )}
-                      >
-                        {titleCase(entry.status)}
-                      </span>
-                    </div>
-                    {entry.note && <p className="whitespace-pre-line text-xs text-foreground/90">{entry.note}</p>}
-                    {photos.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {photos.map((photo, index) => (
-                          <button
-                            key={photo.id}
-                            type="button"
-                            onClick={() => setLightbox({ photos, index })}
-                            className="size-16 cursor-pointer overflow-hidden rounded-lg border border-border"
-                            title={photo.caption || 'Open photo'}
-                          >
-                            <img src={photo.url} alt={photo.caption || 'Site photo'} className="size-full object-cover" loading="lazy" />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))
+          </div>
+        </>
       )}
+
+      <Modal isOpen={Boolean(viewing)} onClose={() => setViewing(null)} title="Daily report" size="md">
+        {viewing && (
+          <div className="space-y-4 text-sm">
+            <div>
+              <p className="font-semibold text-foreground">{viewing.task}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {[dayTitle(viewing.date, true), viewing.authorName, viewing.authorRole].filter(Boolean).join(' · ')}
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-3 rounded-lg border border-border bg-muted/20 p-3 text-xs">
+              <div>
+                <p className="text-muted-foreground">Status</p>
+                <div className="mt-1"><DsrStatusPill status={viewing.status} /></div>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Category</p>
+                <p className="mt-1 font-medium text-foreground">{titleCase(viewing.category) || '—'}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Time</p>
+                <p className="mt-1 font-mono font-semibold text-foreground">{timeCell(viewing)}</p>
+              </div>
+            </div>
+            {viewing.note && (
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Note</p>
+                <p className="mt-1 whitespace-pre-line text-sm text-foreground">{viewing.note}</p>
+              </div>
+            )}
+            {photosOf(viewing).length > 0 && (
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Site photos</p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {photosOf(viewing).map((photo, index) => (
+                    <button
+                      key={photo.id}
+                      type="button"
+                      onClick={() => openPhotos(viewing, index)}
+                      className="size-20 cursor-pointer overflow-hidden rounded-lg border border-border"
+                      title={photo.caption || 'Open photo'}
+                    >
+                      <img src={photo.url} alt={photo.caption || 'Site photo'} className="size-full object-cover" loading="lazy" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       <DsrPhotoLightboxModal
         isOpen={lightboxItems.length > 0}

@@ -23,6 +23,7 @@ import {
   IndianRupeeIcon,
   XCircleIcon,
 } from '../ui/icons';
+import FormDraft, { clearDraft } from './FormDraft';
 
 const STATUS_VARIANT = { Draft: 'neutral', Calculated: 'warning', Approved: 'info', Paid: 'success' };
 
@@ -72,7 +73,7 @@ const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
 const DAY_STATUS = {
   present: { label: 'Present', tone: 'success' },
   late: { label: 'Late', tone: 'warning' },
-  overtime: { label: 'Overtime', tone: 'info' },
+  overtime: { label: 'Present', tone: 'success' },
   'half-day': { label: 'Half day', tone: 'warning' },
   absent: { label: 'Absent', tone: 'danger' },
   leave: { label: 'Leave', tone: 'info' },
@@ -342,6 +343,7 @@ function LineForm({ target, onClose, onSave, onEditDays }) {
     setSaving(true);
     try {
       await onSave(target.line, spec.payload(values, target.line));
+      clearDraft(`payroll-line-${target.line.id}`);
     } catch (err) {
       const found = {};
       Object.entries(err?.errors || {}).forEach(([key, messages]) => {
@@ -373,6 +375,7 @@ function LineForm({ target, onClose, onSave, onEditDays }) {
       }
     >
       <form onSubmit={submit} className="space-y-4">
+        <FormDraft formKey={`payroll-line-${target.line.id}`} data={values} onRestore={(saved) => setValues((prev) => ({ ...prev, ...saved }))} />
         {/* payable days are changed date by date, in the sidebar */}
         {onEditDays && (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
@@ -421,7 +424,8 @@ function Working({ line }) {
         ['Rate per day (shift)', formatCurrency(line.dailyRate)],
         ['Days worked', `${number(line.payableDays)} (a half day counts as 0.5)`],
         ['Pay for days worked', `${formatCurrency(line.dailyRate)} × ${number(line.payableDays)}`],
-        ['Overtime', `${number(line.overtimeHours)} hr × ${formatCurrency(line.overtimeRate)} = ${formatCurrency(line.overtimePay)}`],
+        // only on runs made before overtime was switched off
+        ...(number(line.overtimePay) ? [['Overtime', `${number(line.overtimeHours)} hr × ${formatCurrency(line.overtimeRate)} = ${formatCurrency(line.overtimePay)}`]] : []),
       ]
     : [
     ['Monthly salary', formatCurrency(line.monthlySalary)],

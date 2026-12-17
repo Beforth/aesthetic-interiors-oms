@@ -15,6 +15,8 @@ import { usesHomeScreen, usesTopTabs } from '../../config/appMode';
 import { useEscapeBack } from '../../hooks/useEscape';
 import { useWorkTabs } from '../../hooks/useWorkTabs';
 import { TabVisibleContext, WorkTabsContext } from '../../context/TabVisibleContext';
+import { TabDotsProvider } from '../../context/TabDotsContext';
+import { DraftOffer } from '../domain/FormDraft';
 import { TopMenu, TabStrip } from './WorkTabs';
 
 // laptop and wider: where the tabbed layout is used
@@ -43,6 +45,7 @@ function TabPage({ tab, active, location, Routes: ShellRoutes }) {
       {/* each tab scrolls on its own, so coming back to a tab finds it where it was left */}
       <div className={active ? `h-full overflow-y-auto${tab.id === 'home' ? ' room-backdrop room-home' : ''}` : 'hidden'} role="tabpanel" aria-hidden={!active}>
         <main className="w-full px-5 py-5 xl:px-8">
+          {active && <DraftOffer />}
           <ErrorBoundary key={shown.pathname}>
             <ShellRoutes location={shown} />
           </ErrorBoundary>
@@ -150,7 +153,15 @@ function EscapeBack({ home }) {
  * slide-over drawer on tablet/mobile (<1024px), topbar with toggle trigger,
  * and fixed bottom navigation for quick mobile actions.
  */
-export function AppShell({ tabRoutes }) {
+export function AppShell(props) {
+  return (
+    <TabDotsProvider>
+      <Shell {...props} />
+    </TabDotsProvider>
+  );
+}
+
+function Shell({ tabRoutes }) {
   const isOnline = useOnlineStatus();
   const { currentUser } = useAuth();
   const wide = useWide();
@@ -191,6 +202,7 @@ export function AppShell({ tabRoutes }) {
           <div className={`flex-1 min-w-0 overflow-y-auto${pathname === '/home' ? ' room-backdrop room-home' : ''}`}>
             {/* the whole width on a laptop; on a phone, room left for the bottom bar */}
             <main className="w-full px-3 pb-24 pt-4 sm:px-5 lg:px-8 lg:pb-6">
+              <DraftOffer />
               <ErrorBoundary key={pageKey}>
                 <Outlet />
               </ErrorBoundary>
@@ -222,6 +234,7 @@ export function AppShell({ tabRoutes }) {
 
             <div className="flex-1 min-w-0 overflow-y-auto">
               <main className="px-3 sm:px-5 lg:px-1 py-4 sm:py-5 lg:pt-1 w-full pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-3">
+                <DraftOffer />
                 <ErrorBoundary key={pageKey}>
                   <Outlet />
                 </ErrorBoundary>

@@ -36,7 +36,7 @@ import SelectField from '../components/ui/SelectField';
 import SearchInput from '../components/ui/SearchInput';
 import MobileFilters from '../components/ui/MobileFilters';
 import Textarea from '../components/ui/Textarea';
-import FormDraft, { clearDraft } from '../components/domain/FormDraft';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 /** "12 Dec 2026" or "12 Dec 2026 – 14 Dec 2026". */
 function leaveDatesText(item) {
@@ -95,6 +95,7 @@ export function LeaveRequestsPage() {
 
   // Apply Modal State
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
+  useDraftOpener('leave-apply', 'Leave request', () => setIsApplyModalOpen(true));
   const [applyForm, setApplyForm] = useState({
     employeeName: 'Amit Deshmukh',
     department: 'Interior Design',

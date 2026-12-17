@@ -15,6 +15,7 @@ import {
 import { cn } from '../../lib/utils';
 import Icon from '../ui/Icon';
 import { LogOutIcon, DownloadIcon } from '../ui/icons';
+import { useTabDots } from '../../context/TabDotsContext';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { pwaInstall } from '../../services/pwaInstall';
 
@@ -35,6 +36,7 @@ export function Sidebar({ onNavigate, className = '' }) {
   const navigate = useNavigate();
   const location = useLocation();
   const navItems = getNavigationForUser(hasPermission);
+  const dots = useTabDots();
 
   const handleLogout = async () => {
     if (onNavigate) {
@@ -94,6 +96,7 @@ export function Sidebar({ onNavigate, className = '' }) {
 
                 return {
                   label: sub.label,
+                  dot: dots.has(sub),
                   active: isSubActive,
                   onClick: () => {
                     // already on this page: leave it as it is instead of loading it again
@@ -110,6 +113,7 @@ export function Sidebar({ onNavigate, className = '' }) {
               icon={<Icon name={item.icon} size={18} />}
               label={item.label}
               badge={item.badge}
+              dot={dots.has(item)}
               active={isItemPathActive || isAnySubActive}
               items={subItemsList}
               onClick={() => {

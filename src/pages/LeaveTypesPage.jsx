@@ -15,6 +15,7 @@ import Table from '../components/ui/Table';
 import { usePagination } from '../hooks/usePagination';
 import StepperInput from '../components/ui/StepperInput';
 import SearchInput from '../components/ui/SearchInput';
+import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 /**
  * Leave Types Management Page
@@ -183,6 +184,9 @@ export function LeaveTypesPage() {
     setIsModalOpen(true);
   };
 
+  useDraftOpener('new-leave-type', 'Add leave type', handleOpenAdd);
+  const draftKey = editingType ? `edit-leave-type-${editingType.id}` : 'new-leave-type';
+
   const handleOpenDelete = (lt) => {
     setDeletingType(lt);
   };
@@ -222,6 +226,7 @@ export function LeaveTypesPage() {
         });
         toast.success(`Leave type "${formData.name}" created successfully`);
       }
+      clearDraft(draftKey);
       setIsModalOpen(false);
       fetchTypes();
     } catch (err) {
@@ -426,6 +431,7 @@ export function LeaveTypesPage() {
         }
       >
         <form id="leave-type-form" onSubmit={handleSubmit} className="space-y-4">
+          <FormDraft formKey={draftKey} data={formData} onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))} />
           <Input
             label="Leave Type Name"
             required
