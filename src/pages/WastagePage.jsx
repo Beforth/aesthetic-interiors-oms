@@ -23,12 +23,12 @@ import { formatDate } from '../utils/formatters';
 import { formatRupees } from '../utils/money';
 import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
+// who can have wasted it; there is no site labour (the company has none). Older records may still say 'labour'.
 const WASTED_BY = [
   { value: 'employee', label: 'Employee' },
   { value: 'agency', label: 'Agency' },
-  { value: 'labour', label: 'Site labour' },
 ];
-const byLabel = (value) => WASTED_BY.find((option) => option.value === value)?.label || value;
+const byLabel = (value) => WASTED_BY.find((option) => option.value === value)?.label || (value === 'labour' ? 'Site labour' : value);
 const quantityText = (row) => `${row.quantity} ${row.unit}`;
 const timeText = (value) => new Date(value).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 
@@ -265,7 +265,7 @@ export function WastagePage() {
       />
       <PageHeader
         title="Wastage"
-        subtitle={seesAll ? 'Material wasted by an employee, an agency or site labour' : 'Record wasted material and see what you recorded'}
+        subtitle={seesAll ? 'Material wasted by an employee or an agency' : 'Record wasted material and see what you recorded'}
         actions={
           <Button size="sm" leadingIcon="plus" onClick={() => setAdding(true)}>
             Record wastage

@@ -95,7 +95,6 @@ function emptyCostBill(project) {
       { key: 'stage', title: 'Stage work', total: 0, paid: 0, items: [] },
       { key: 'agency_bill', title: 'Contractor & vendor bills', total: 0, paid: 0, items: [] },
       { key: 'expense', title: 'Site expenses', total: 0, paid: 0, items: [] },
-      { key: 'labour', title: 'Labour', total: 0, paid: 0, items: [] },
     ],
   };
 }

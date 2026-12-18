@@ -126,7 +126,8 @@ const initialSalaryAdvances = [
 ];
 
 export function ExpensesPage({ mode }) {
-  const { currentUser, role } = useAuth();
+  const { currentUser, role, hasPermission } = useAuth();
+  const canRecordWastage = hasPermission('payments.labour.manage') || hasPermission('wastage.record');
   const toast = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -468,7 +469,7 @@ export function ExpensesPage({ mode }) {
         tabs={[
           { id: 'claims', label: 'Business Claims' },
           { id: 'advances', label: 'Salary Advances' },
-          { id: 'wastage', label: 'Wastage' },
+          ...(canRecordWastage ? [{ id: 'wastage', label: 'Wastage' }] : []),
         ]}
       />
 

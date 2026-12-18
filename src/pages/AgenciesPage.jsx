@@ -45,44 +45,16 @@ import MultiSelect from '../components/ui/MultiSelect';
 import { agencyTrades } from '../utils/agencyTrades';
 import Tabs from '../components/ui/Tabs';
 import VendorsPanel from '../components/domain/VendorsPanel';
-import LabourPayoutsPanel from '../components/domain/LabourPayoutsPanel';
-import { LabourFormModal } from '../components/domain/PayoutForms';
-import { projectService } from '../services/projectService';
 
 /**
- * The three directories of the people the sites pay, one switch at the top (kept in the address as ?view=):
- * Agencies (stage work), Vendors (material: add, edit, delete, and each vendor's bill records) and Labour (payouts).
+ * The directories of the people the sites pay, one switch at the top (kept in the address as ?view=):
+ * Agencies (stage work) and Vendors (material: add, edit, delete, and each vendor's bill records).
+ * The company has no site labour of its own, so there is no Labour payouts view here.
  */
 const VIEWS = [
   { id: 'agencies', label: 'Agencies' },
   { id: 'vendors', label: 'Vendors' },
-  { id: 'labour', label: 'Labour payouts' },
 ];
-
-function LabourView() {
-  const [projects, setProjects] = useState([]);
-  const [open, setOpen] = useState(false);
-  const [reload, setReload] = useState(0);
-  useDraftOpener('new-labour', 'Labour payout', () => setOpen(true));
-  useEffect(() => {
-    Promise.resolve(projectService.getAllProjects())
-      .then((rows) => setProjects(Array.isArray(rows) ? rows : []))
-      .catch(() => setProjects([]));
-  }, []);
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <PermissionGate permission="payments.labour.manage">
-          <Button size="sm" leadingIcon="plus" onClick={() => setOpen(true)}>
-            Record labour payout
-          </Button>
-        </PermissionGate>
-      </div>
-      <LabourPayoutsPanel projects={projects} reloadKey={reload} />
-      <LabourFormModal isOpen={open} projects={projects} onClose={() => setOpen(false)} onSaved={() => setReload((n) => n + 1)} />
-    </div>
-  );
-}
 
 const TRADE_OPTIONS = [
   { value: 'Cleaning', label: 'Cleaning & Site Clearance' },
@@ -803,16 +775,13 @@ export function AgenciesPage() {
   );
 
   // If user clicked "Register New Agency" or "Edit Agency", render the full page form view
-  // Vendors and Labour are their own views under the same switch
-  if (view !== 'agencies') {
+  // Vendors is its own view under the same switch
+  if (view === 'vendors') {
     return (
       <div className="space-y-5 pb-12">
-        <PageHeader
-          title={view === 'vendors' ? 'Vendors' : 'Labour payouts'}
-          subtitle={view === 'vendors' ? 'Shops and suppliers who sell material to the sites' : 'What the site labour is paid, project by project'}
-        />
+        <PageHeader title="Vendors" subtitle="Shops and suppliers who sell material to the sites" />
         {viewSwitch}
-        {view === 'vendors' ? <VendorsPanel /> : <LabourView />}
+        <VendorsPanel />
       </div>
     );
   }

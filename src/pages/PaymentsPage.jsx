@@ -49,9 +49,8 @@ import NumberInput from '../components/ui/NumberInput';
 import SelectField from '../components/ui/SelectField';
 import StepperInput from '../components/ui/StepperInput';
 import FileDrop from '../components/ui/FileDrop';
-import { BillFormModal, LabourFormModal } from '../components/domain/PayoutForms';
+import { BillFormModal } from '../components/domain/PayoutForms';
 import ClientPaymentDrawer, { ClientStatusBadge, PaymentLines } from '../components/domain/ClientPaymentDrawer';
-import LabourPayoutsPanel from '../components/domain/LabourPayoutsPanel';
 import Tabs from '../components/ui/Tabs';
 import { projectService } from '../services/projectService';
 import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
@@ -253,10 +252,10 @@ export function PaymentsPage({ mode }) {
   const [agencyPayouts, setAgencyPayouts] = useState([]);
   const [agencyList, setAgencyList] = useState([]);
   const [allProjects, setAllProjects] = useState([]);
-  // Pay is split by who is paid: agencies (stage work), vendors (material) and labour (employees)
+  // Pay is split by who is paid: agencies (stage work) and vendors (material). There is no labour: the company has none.
   const [payTab, setPayTab] = useState(() => {
     const view = new URLSearchParams(location.search).get('view');
-    return ['agency', 'vendor', 'labour'].includes(view) ? view : 'agency';
+    return ['agency', 'vendor'].includes(view) ? view : 'agency';
   });
   const tabPayouts = useMemo(
     () => agencyPayouts.filter((item) => (item.agencyKind || 'agency') === payTab),
@@ -397,10 +396,7 @@ export function PaymentsPage({ mode }) {
     }
   };
 
-  const handleOpenAgencyPayment = () => {
-    if (payTab === 'labour') setLabourFormOpen(true);
-    else setBillFormKind(payTab);
-  };
+  const handleOpenAgencyPayment = () => setBillFormKind(payTab);
 
   const handleExportAgencyCSV = () => {
     const headers = ['Agency Name', 'Trade', 'Project Site', 'Invoice No', 'Bill Amount', 'Paid Amount', 'Due Balance', 'Status', 'Date'];
@@ -668,14 +664,11 @@ export function PaymentsPage({ mode }) {
   // ---------------------------------------------------------------------------
   // 4. AGENCY RECORD PAYMENT MODAL (Simplified)
   // ---------------------------------------------------------------------------
-  // New bills and labour payouts are recorded with the shared forms (PayoutForms), which start empty.
+  // New bills are recorded with the shared form (PayoutForms), which starts empty.
   const [billFormKind, setBillFormKind] = useState(null); // 'agency' | 'vendor' while the bill form is open
   const [editingBill, setEditingBill] = useState(null); // the bill being edited, or null when recording a new one
-  const [labourFormOpen, setLabourFormOpen] = useState(false);
-  const [labourReload, setLabourReload] = useState(0);
   useDraftOpener('new-bill-agency', 'Agency bill', () => { setEditingBill(null); setBillFormKind('agency'); });
   useDraftOpener('new-bill-vendor', 'Vendor bill', () => { setEditingBill(null); setBillFormKind('vendor'); });
-  useDraftOpener('new-labour', 'Labour payout', () => setLabourFormOpen(true));
 
   // ---------------------------------------------------------------------------
   // FULL-SCREEN VIEW: RECORD / EDIT CLIENT PAYMENT PLAN (Received Mode)
@@ -1054,7 +1047,7 @@ export function PaymentsPage({ mode }) {
                     Export
                   </Button>
                   <Button variant="primary" size="sm" onClick={handleOpenAgencyPayment} leadingIcon="plus">
-                    {payTab === 'labour' ? 'Record Labour Payout' : payTab === 'vendor' ? 'Record Vendor Bill' : 'Record Agency Bill'}
+                    {payTab === 'vendor' ? 'Record Vendor Bill' : 'Record Agency Bill'}
                   </Button>
                 </>
               )}
@@ -1246,7 +1239,6 @@ export function PaymentsPage({ mode }) {
             tabs={[
               { id: 'agency', label: 'Agencies', count: agencyPayouts.filter((x) => (x.agencyKind || 'agency') === 'agency').length },
               { id: 'vendor', label: 'Vendors', count: agencyPayouts.filter((x) => x.agencyKind === 'vendor').length },
-              { id: 'labour', label: 'Labour' },
             ]}
             activeTab={payTab}
             onChange={(value) => {
@@ -1257,11 +1249,7 @@ export function PaymentsPage({ mode }) {
         </div>
       )}
 
-      {currentView === 'pay' && payTab === 'labour' && (
-        <LabourPayoutsPanel projects={allProjects} reloadKey={labourReload} initialProject={projectFromLink} />
-      )}
-
-      {currentView === 'pay' && payTab !== 'labour' && (
+      {currentView === 'pay' && (
         <div className="space-y-4">
           {/* Summary metrics */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1712,7 +1700,7 @@ export function PaymentsPage({ mode }) {
         onEditSchedule={handleEditScheduleFor}
       />
 
-      {/* Recording a new bill (agency or vendor) or a labour payout */}
+      {/* Recording a new bill (agency or vendor) */}
       <BillFormModal
         isOpen={Boolean(billFormKind)}
         kind={billFormKind || 'agency'}
@@ -1721,12 +1709,6 @@ export function PaymentsPage({ mode }) {
         bill={editingBill}
         onClose={() => { setBillFormKind(null); setEditingBill(null); }}
         onSaved={refreshAgencyPayouts}
-      />
-      <LabourFormModal
-        isOpen={labourFormOpen}
-        projects={allProjects}
-        onClose={() => setLabourFormOpen(false)}
-        onSaved={() => setLabourReload((n) => n + 1)}
       />
 
       {/* ===================================================================== */}

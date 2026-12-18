@@ -323,7 +323,7 @@ export function ClientsPage() {
       address: '',
       notes: '',
       type: 'new',
-      projectOption: 'none', // 'none' | 'link' | 'create'
+      projectOption: 'none', // 'none' | 'link' (projects are made on the New Project page, not here)
       existingProjectId: '',
       newProjectName: '',
       quotation: '',
@@ -400,9 +400,6 @@ export function ClientsPage() {
       if (formData.projectOption === 'link' && !formData.existingProjectId) {
         errs.existingProjectId = 'Please select an existing project to link';
       }
-      if (formData.projectOption === 'create' && !formData.newProjectName?.trim()) {
-        errs.newProjectName = 'Project name is required';
-      }
     }
 
     setFormErrors(errs);
@@ -467,7 +464,7 @@ export function ClientsPage() {
         const createdClient = await clientService.createClient(clientPayload);
         const loggedIn = await giveLogin(createdClient);
 
-        // Project Linking / Creation
+        // Link an existing project (a new project is made on the New Project page)
         if (formData.projectOption === 'link' && formData.existingProjectId) {
           try {
             await projectService.linkProjectToClient(formData.existingProjectId, createdClient);
@@ -478,23 +475,6 @@ export function ClientsPage() {
             }
           } catch (projErr) {
             console.error('Failed to link project to client', projErr);
-          }
-        } else if (formData.projectOption === 'create' && formData.newProjectName?.trim()) {
-          try {
-            await projectService.createProject({
-              name: formData.newProjectName.trim(),
-              clientId: createdClient.id,
-              clientName: createdClient.name,
-              clientPhone: createdClient.phone,
-              clientEmail: createdClient.email,
-              siteAddress: formData.address || '',
-              totalCost: Number(formData.quotation) || 0,
-              startDate: formData.startDate || new Date().toISOString().split('T')[0],
-              targetDate: formData.targetDate || '',
-              status: 'planning',
-            });
-          } catch (projErr) {
-            console.error('Failed to create project for client', projErr);
           }
         }
 
@@ -1036,7 +1016,7 @@ export function ClientsPage() {
               </div>
 
               {/* Project Choice Pills */}
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setFormData({ ...formData, projectOption: 'none' })}
@@ -1060,18 +1040,6 @@ export function ClientsPage() {
                   )}
                 >
                   Link Existing
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFormData({ ...formData, projectOption: 'create' })}
-                  className={cn(
-                    'p-2 text-xs font-medium rounded-lg border text-center transition-all cursor-pointer',
-                    formData.projectOption === 'create'
-                      ? 'border-primary bg-primary/10 text-primary font-semibold'
-                      : 'border-border bg-card text-muted-foreground hover:bg-muted'
-                  )}
-                >
-                  Create New
                 </button>
               </div>
 
@@ -1113,45 +1081,6 @@ export function ClientsPage() {
                 </div>
               )}
 
-              {/* Create New Project */}
-              {formData.projectOption === 'create' && (
-                <div className="p-3 bg-muted/30 rounded-lg border border-border space-y-3">
-                  <Input
-                    label="Project Name"
-                    required
-                    value={formData.newProjectName}
-                    onChange={(e) => {
-                      setFormData({ ...formData, newProjectName: e.target.value });
-                      if (formErrors.newProjectName) {
-                        setFormErrors((prev) => ({ ...prev, newProjectName: null }));
-                      }
-                    }}
-                    error={formErrors.newProjectName}
-                  />
-
-                  <MoneyInput
-                    label="Quotation / Total Cost (₹)"
-                   
-                    value={formData.quotation}
-                    onChange={(e) => setFormData({ ...formData, quotation: e.target.value })}
-                  />
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Input
-                      label="Start Date"
-                      type="date"
-                      value={formData.startDate}
-                      onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
-                    />
-                    <Input
-                      label="Target Completion Date"
-                      type="date"
-                      value={formData.targetDate}
-                      onChange={(e) => setFormData({ ...formData, targetDate: e.target.value })}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </form>

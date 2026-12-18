@@ -1,5 +1,5 @@
 import { cn } from '../lib/utils';
-import { TrashIcon, EyeIcon, RefreshIcon } from '../components/ui/icons';
+import { TrashIcon, EyeIcon, RefreshIcon, PaperclipIcon } from '../components/ui/icons';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { projectService } from '../services/projectService';
@@ -44,6 +44,8 @@ import MoneyInput from '../components/ui/MoneyInput';
 import ProjectContactsFields, { cleanContacts, validateContacts, hasContactErrors } from '../components/domain/ProjectContactsFields';
 import SelectField from '../components/ui/SelectField';
 import StageAgencyDetails from '../components/domain/StageAgencyDetails';
+import StageDocuments from '../components/domain/StageDocuments';
+import StageOrderModal from '../components/domain/StageOrderModal';
 import StageRepeatModals from '../components/domain/StageRepeatModals';
 import ProjectExpenseBillTab from '../components/domain/ProjectExpenseBillTab';
 import ProjectPaymentsTab from '../components/domain/ProjectPaymentsTab';
@@ -72,6 +74,8 @@ export function ProjectDetailPage() {
   const canManageTasks = usePermission('tasks.create');
   const canSeeMoney = usePermission('payments.labour.manage');
   const canClientPayments = usePermission('payments.client.manage');
+  // the client's phone, other contacts and the contract value are for the owner, managers and the client themselves
+  const canSeeClientDetails = usePermission('clients.view') || usePermission('projects.viewOwn');
   const canShareWithClient = usePermission('dsr.manageClientLink');
   const [isShareOpen, setIsShareOpen] = useState(false);
   const canCreateProject = usePermission('projects.create');
@@ -117,6 +121,9 @@ export function ProjectDetailPage() {
 
   // Add Custom Stage Modal State
   const [isAddStageOpen, setIsAddStageOpen] = useState(false);
+  // drawings / photos / PDFs chosen for the new stage; uploaded once the stage exists
+  const [newStageFiles, setNewStageFiles] = useState([]);
+  const [isReorderOpen, setIsReorderOpen] = useState(false);
   const [newStageForm, setNewStageForm] = useState({
     name: '',
     startDate: '2026-10-20',
@@ -498,12 +505,57 @@ export function ProjectDetailPage() {
     };
 
     const newStagesList = [...stages, newStage];
-    const saved = await projectService.updateProjectStages(project.id, newStagesList);
+    let saved = await projectService.updateProjectStages(project.id, newStagesList);
     setProject((prev) => ({ ...prev, stages: saved?.stages || newStagesList }));
     setIsAddStageOpen(false);
     clearDraft(`new-stage-${id}`);
     toast.success(`Added stage "${newStage.name}" to project!`);
+    if (newStageFiles.length) {
+      // the new stage is the one whose id was not on the project before
+      const before = new Set(stages.map((s) => String(s.id)));
+      const created = (saved?.stages || []).find((s) => !before.has(String(s.id)));
+      const files = newStageFiles;
+      setNewStageFiles([]);
+      if (created) {
+        try {
+          saved = await projectService.addStageDocuments(project.id, created.id, files);
+          if (saved?.stages) setProject((prev) => ({ ...prev, stages: saved.stages }));
+        } catch (err) {
+          toast.error(err?.message || 'The stage was added, but its documents did not upload. Open the stage to add them.');
+        }
+      }
+    }
   };
+
+  // Stage documents (drawings, photos, PDFs that explain the work)
+  const handleUploadStageDocuments = async (stage, files) => {
+    try {
+      const saved = await projectService.addStageDocuments(project.id, stage.id, files);
+      if (saved?.stages) setProject((prev) => ({ ...prev, stages: saved.stages }));
+      toast.success(files.length === 1 ? 'Document added' : `${files.length} documents added`);
+    } catch (err) {
+      toast.error(err?.errors?.files?.[0] || err?.message || 'The documents could not be uploaded.');
+    }
+  };
+
+  const handleRemoveStageDocument = async (stage, document) => {
+    try {
+      const saved = await projectService.deleteStageDocument(project.id, stage.id, document.id);
+      if (saved?.stages) setProject((prev) => ({ ...prev, stages: saved.stages }));
+      toast.success('Document removed');
+    } catch (err) {
+      toast.error(err?.message || 'The document could not be removed.');
+    }
+  };
+
+  // the documents block of one stage; only people who set up stages add or remove files
+  const stageDocumentsFor = (stage) => (
+    <StageDocuments
+      documents={stage.documents || []}
+      onUpload={canEditDates || canEditProjectStages ? (files) => handleUploadStageDocuments(stage, files) : undefined}
+      onRemove={canEditDates || canEditProjectStages ? (doc) => handleRemoveStageDocument(stage, doc) : undefined}
+    />
+  );
 
   // Delete Stage for this project only
   const handleDeleteStage = async () => {
@@ -516,33 +568,31 @@ export function ProjectDetailPage() {
     toast.success(`Removed stage "${stageName}"`);
   };
 
-  // Reorder Stages (move up/down)
-  const handleMoveStage = async (index, direction) => {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= stages.length) return;
-
-    const reordered = [...stages];
-    const temp = reordered[index];
-    reordered[index] = reordered[targetIndex];
-    reordered[targetIndex] = temp;
-
-    // Recalculate order index
-    const updated = reordered.map((s, idx) => ({ ...s, order: idx + 1 }));
-    const saved = await projectService.updateProjectStages(project.id, updated);
-    setProject((prev) => ({ ...prev, stages: saved?.stages || updated }));
+  // Reorder stages by dragging (StageOrderModal): each stage is numbered by its new position
+  const handleSaveStageOrder = async (ordered) => {
+    try {
+      const saved = await projectService.updateProjectStages(project.id, ordered);
+      setProject((prev) => ({ ...prev, stages: saved?.stages || ordered }));
+      toast.success('Stage order saved');
+    } catch (err) {
+      toast.error(err?.message || 'The new order could not be saved.');
+      throw err;
+    }
   };
 
   const overviewItems = [
     { label: 'Client Name', value: project.clientName, icon: 'user' },
-    { label: 'Client Phone', value: project.clientContact || 'None on record', icon: 'phone' },
-    { label: 'Site Address', value: project.siteAddress, icon: 'mapPin' },
+    ...(canSeeClientDetails
+      ? [
+          { label: 'Client Phone', value: project.clientContact || 'None on record', icon: 'phone' },
+          { label: 'Site Address', value: project.siteAddress, icon: 'mapPin' },
+        ]
+      : []),
     { label: 'Commencement Date', value: formatDate(project.startDate), icon: 'calendar' },
     { label: 'Target Handover', value: formatDate(project.targetDate), icon: 'clock' },
-    {
-      label: 'Estimated Cost (INR)',
-      value: formatCurrency(project.totalCost),
-      icon: 'payments',
-    },
+    ...(canSeeClientDetails
+      ? [{ label: 'Estimated Cost (INR)', value: formatCurrency(project.totalCost), icon: 'payments' }]
+      : []),
     {
       label: 'Execution Status',
       value: <StatusBadge status={project.status || 'in progress'} size="sm" />,
@@ -580,6 +630,18 @@ export function ProjectDetailPage() {
         <>
           <div className="flex items-center gap-2">
             <span className="font-bold text-foreground text-xs">{stage.name}</span>
+            {stage.documents?.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setViewingStageId(stage.id)}
+                data-tooltip={`${stage.documents.length} ${stage.documents.length === 1 ? 'document' : 'documents'}`}
+                aria-label={`Documents of ${stage.name}`}
+                className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[11px] font-semibold text-primary hover:bg-muted cursor-pointer"
+              >
+                <PaperclipIcon className="size-3.5" />
+                {stage.documents.length}
+              </button>
+            )}
             {stage.repeats?.length > 0 && (
               <Badge variant="warning" size="sm">Repeated ×{stage.repeats.length}</Badge>
             )}
@@ -715,8 +777,8 @@ export function ProjectDetailPage() {
           <div className="flex items-center justify-end gap-1.5">
             <button
               type="button"
-              title="View agency details"
-              aria-label={`View agency details of ${stage.name}`}
+              title="Stage details and documents"
+              aria-label={`Details and documents of ${stage.name}`}
               onClick={() => setViewingStageId(stage.id)}
               className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-muted transition-colors cursor-pointer"
             >
@@ -878,7 +940,7 @@ export function ProjectDetailPage() {
             <DetailList items={overviewItems} columns={3} />
           </Card>
 
-          {project.contacts?.length > 0 && (
+          {canSeeClientDetails && project.contacts?.length > 0 && (
             <Card title="Other Contact Persons">
               <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {project.contacts.map((c, index) => (
@@ -1006,6 +1068,11 @@ export function ProjectDetailPage() {
             </div>
 
             <div className="flex items-center gap-2">
+              {canEditProjectStages && stages.length > 1 && (
+                <Button variant="outline" size="sm" leadingIcon="list" onClick={() => setIsReorderOpen(true)}>
+                  Reorder Stages
+                </Button>
+              )}
               {canEditProjectStages && (
                 <Button
                   variant="primary"
@@ -1192,6 +1259,13 @@ export function ProjectDetailPage() {
               <option value="done">Complete</option>
             </SelectField>
           </div>
+
+          {editingStage && (
+            <div className="space-y-1.5 border-t border-border pt-4">
+              <p className="text-xs font-semibold text-foreground">Documents</p>
+              {stageDocumentsFor(stages.find((s) => s.id === editingStage.id) || editingStage)}
+            </div>
+          )}
         </form>
       </Modal>
 
@@ -1304,6 +1378,14 @@ export function ProjectDetailPage() {
               onChange={(e) => setNewStageForm({ ...newStageForm, agencyAmount: e.target.value })}
             />
           )}
+
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-foreground">Documents (optional)</p>
+            <p className="text-[11px] text-muted-foreground">
+              Drawings, photos or PDFs that show what this stage needs. They are shown on the stage to the team.
+            </p>
+            <StageDocuments pending={newStageFiles} onPendingChange={setNewStageFiles} />
+          </div>
         </form>
       </Modal>
 
@@ -1317,6 +1399,15 @@ export function ProjectDetailPage() {
             : undefined
         }
         onClose={() => setViewingStageId(null)}
+      >
+        {viewingStageId && stageDocumentsFor(stages.find((s) => s.id === viewingStageId) || { id: viewingStageId })}
+      </StageAgencyDetails>
+
+      <StageOrderModal
+        isOpen={isReorderOpen}
+        onClose={() => setIsReorderOpen(false)}
+        stages={stages}
+        onSave={handleSaveStageOrder}
       />
 
       <StageRepeatModals

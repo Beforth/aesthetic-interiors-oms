@@ -68,7 +68,9 @@ function serverErrors(err) {
  */
 export function MyExpensesPage({ mode }) {
   const toast = useToast();
-  const { currentUser } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
+  // the manager and the site supervisor record wastage; an employee does not get the tab
+  const canRecordWastage = hasPermission('payments.labour.manage') || hasPermission('wastage.record');
   const location = useLocation();
   const navigate = useNavigate();
   const tab = mode === 'advances' || location.pathname.includes('/expenses/advances') ? 'advances' : 'claims';
@@ -238,7 +240,7 @@ export function MyExpensesPage({ mode }) {
         tabs={[
           { id: 'claims', label: 'Expense claims' },
           { id: 'advances', label: 'Salary advances' },
-          { id: 'wastage', label: 'Wastage' },
+          ...(canRecordWastage ? [{ id: 'wastage', label: 'Wastage' }] : []),
         ]}
       />
 
