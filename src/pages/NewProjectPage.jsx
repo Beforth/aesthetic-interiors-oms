@@ -26,6 +26,7 @@ import {
   TrashIcon,
   PlusIcon,
   ChevronDownIcon,
+  PaperclipIcon,
 } from '../components/ui/icons';
 import DateInput from '../components/ui/DateInput';
 import MoneyInput from '../components/ui/MoneyInput';
@@ -33,6 +34,8 @@ import ProjectContactsFields, { cleanContacts, validateContacts, hasContactError
 import FormDraft, { clearDraft } from '../components/domain/FormDraft';
 import SelectField from '../components/ui/SelectField';
 import StageAgencyDetails from '../components/domain/StageAgencyDetails';
+import StageDocuments from '../components/domain/StageDocuments';
+import StageOrderModal from '../components/domain/StageOrderModal';
 import { agenciesForStage } from '../utils/agencyTrades';
 
 // 12 SRS Interior Fit-Out Stages in strict sequential order (number prefixes removed per request)
@@ -88,6 +91,11 @@ export default function NewProjectPage() {
 
   const [agencies, setAgencies] = useState([]);
   const [viewingPhase, setViewingPhase] = useState(null);
+  // drawings / photos / PDFs chosen for each phase, by phase id; uploaded once the project (and its stages) exist.
+  // Kept out of the form draft because files cannot be saved in the browser's storage.
+  const [phaseFiles, setPhaseFiles] = useState({});
+  const [documentsPhaseId, setDocumentsPhaseId] = useState(null);
+  const [isReorderOpen, setIsReorderOpen] = useState(false);
 
   const [contacts, setContacts] = useState([]);
   const [contactErrors, setContactErrors] = useState([]);
@@ -341,8 +349,23 @@ export default function NewProjectPage() {
         await projectService.updateProject(existingProject.id, payload);
         toast.success(`Project "${formData.name.trim()}" updated successfully.`);
       } else {
-        await projectService.createProject(payload);
+        const created = await projectService.createProject(payload);
         toast.success(`Project "${formData.name.trim()}" has been created successfully.`);
+        // the stages come back in the same order as the phases, so each phase's files go to the stage in its place
+        const uploads = phases
+          .map((phase, idx) => ({ files: phaseFiles[phase.id] || [], stage: created?.stages?.[idx] }))
+          .filter((row) => row.files.length && row.stage);
+        const failed = [];
+        for (const row of uploads) {
+          try {
+            await projectService.addStageDocuments(created.id, row.stage.id, row.files);
+          } catch {
+            failed.push(row.stage.name);
+          }
+        }
+        if (failed.length) {
+          toast.error(`Documents did not upload for: ${failed.join(', ')}. Open the project's stages to add them.`);
+        }
       }
       clearDraft(draftKey);
       navigate('/projects?view=board');
@@ -693,7 +716,10 @@ export default function NewProjectPage() {
                       <tr key={phase.id || idx} className="hover:bg-muted/20 transition-colors">
                         <td className="py-2 px-3">
                           <div className="flex items-center gap-2">
-                            <span className="size-2 rounded-full bg-primary/60 shrink-0" />
+                            {/* numbered by position: moving a phase renumbers it */}
+                            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-secondary font-mono text-[11px] font-bold text-foreground">
+                              {idx + 1}
+                            </span>
                             <input
                               type="text"
                               value={phase.name}
@@ -758,6 +784,21 @@ export default function NewProjectPage() {
                           {!editProjectId && (
                             <button
                               type="button"
+                              onClick={() => setDocumentsPhaseId(phase.id)}
+                              className={cn(
+                                'inline-flex items-center gap-0.5 p-1 rounded transition-colors cursor-pointer text-[11px] font-semibold',
+                                phaseFiles[phase.id]?.length ? 'text-primary' : 'text-muted-foreground hover:text-primary'
+                              )}
+                              data-tooltip="Documents for this phase"
+                              aria-label={`Documents for ${phase.name}`}
+                            >
+                              <PaperclipIcon className="size-4" />
+                              {phaseFiles[phase.id]?.length > 0 && phaseFiles[phase.id].length}
+                            </button>
+                          )}
+                          {!editProjectId && (
+                            <button
+                              type="button"
                               onClick={() => setViewingPhase(phase)}
                               className="text-muted-foreground hover:text-primary p-1 rounded transition-colors cursor-pointer"
                               title="View agency details"
@@ -790,6 +831,11 @@ export default function NewProjectPage() {
                   <PlusIcon className="size-3.5 shrink-0" />
                   <span>Add Phase</span>
                 </button>
+                {phases.length > 1 && (
+                  <Button type="button" variant="outline" size="sm" leadingIcon="list" onClick={() => setIsReorderOpen(true)}>
+                    Reorder Phases
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -836,6 +882,33 @@ export default function NewProjectPage() {
         canSeeMoney={canSetPayment}
         onClose={() => setViewingPhase(null)}
       />
+
+      <StageOrderModal
+        isOpen={isReorderOpen}
+        onClose={() => setIsReorderOpen(false)}
+        title="Reorder phases"
+        stages={phases.map((phase) => ({ ...phase, pendingDocuments: phaseFiles[phase.id] || [] }))}
+        onSave={(ordered) => setPhases(ordered.map(({ pendingDocuments, order, ...phase }) => phase))}
+      />
+
+      <Modal
+        isOpen={Boolean(documentsPhaseId)}
+        onClose={() => setDocumentsPhaseId(null)}
+        title={`Documents: ${phases.find((p) => p.id === documentsPhaseId)?.name || 'phase'}`}
+        subtitle="Drawings, photos or PDFs that show what this phase needs. They are uploaded when the project is added."
+        footer={
+          <Button size="sm" onClick={() => setDocumentsPhaseId(null)}>
+            Done
+          </Button>
+        }
+      >
+        {documentsPhaseId && (
+          <StageDocuments
+            pending={phaseFiles[documentsPhaseId] || []}
+            onPendingChange={(files) => setPhaseFiles((prev) => ({ ...prev, [documentsPhaseId]: files }))}
+          />
+        )}
+      </Modal>
 
       {/* Delete Project Modal */}
       <Modal

@@ -230,36 +230,42 @@ export const SYSTEM_PERMISSIONS = [
     group: 'Daily Site Reports (DSR)',
   },
 
-  // --- MODULE 3.9 & 3.10: PAYMENTS, LABOUR & EXPENSES ---
+  // --- MODULE 3.9 & 3.10: PAYMENTS & EXPENSES ---
   {
     id: 'payments.client.manage',
     label: 'Manage Client Billing',
     hint: 'Set quotation stages, milestone invoices & record payments (FR-PAY-01..04)',
-    group: 'Payments, Labour & Billing',
+    group: 'Payments & Billing',
   },
   {
     id: 'payments.client.viewOwn',
     label: 'View Own Client Invoices',
     hint: 'Client portal view of payment milestones & receipts (FR-PAY-05)',
-    group: 'Payments, Labour & Billing',
+    group: 'Payments & Billing',
   },
   {
     id: 'payments.labour.manage',
-    label: 'Manage Labour & Agency Wages',
-    hint: 'Track daily wages, agency contracts, advances & expenses (FR-LAB-01..07)',
-    group: 'Payments, Labour & Billing',
+    label: 'Manage Agency & Vendor Payments',
+    hint: 'Agency and vendor bills and what is paid on them, expense claims, advances & the client expense bill',
+    group: 'Payments & Billing',
   },
   {
     id: 'payments.view',
     label: 'Open the Payments Tab',
-    hint: 'Shows the Payments tab. Its pages also need Manage Client Billing (Received, Settings) or Manage Labour & Agency Wages (Pay)',
-    group: 'Payments, Labour & Billing',
+    hint: 'Shows the Payments tab. Its pages also need Manage Client Billing (Received, Settings) or Manage Agency & Vendor Payments (Pay)',
+    group: 'Payments & Billing',
   },
   {
     id: 'payments.labour.viewOwn',
     label: 'View Own Wage Records',
-    hint: 'Employee view of own wage logs and advances (SRS 2.2)',
-    group: 'Payments, Labour & Billing',
+    hint: 'Not used for now: labour payouts are switched off (the company has no labour of its own)',
+    group: 'Payments & Billing',
+  },
+  {
+    id: 'wastage.record',
+    label: 'Record Material Wastage',
+    hint: 'Opens Expenses > Wastage to record wasted material. Manager and Site Supervisor by default, not Employees',
+    group: 'Payments & Billing',
   },
 
   // --- MODULE 3.11: LEAVE & PAYSLIPS ---
@@ -375,7 +381,7 @@ export const permissionMatrix = {
   'agencies.manage': [A, M],
   'stages.editDates': [A, M],
   'stages.editProjectStages': [A, M],
-  'stages.view': [A, M, S],
+  'stages.view': [A, M, S, W],
   'stages.updateStatus': [A, M, S],
 
   // --- MODULE 3.6: ATTENDANCE & GEOFENCING ---
@@ -400,12 +406,13 @@ export const permissionMatrix = {
   'dsr.manageClientLink': [A, M],
   'dsr.viewClientLink': [C],
 
-  // --- MODULE 3.9 & 3.10: PAYMENTS, LABOUR & EXPENSES ---
+  // --- MODULE 3.9 & 3.10: PAYMENTS & EXPENSES ---
   'payments.client.manage': [A, M],
   'payments.client.viewOwn': [C],
   'payments.labour.manage': [A, M],
   'payments.labour.viewOwn': [W],
   'payments.view': [A],
+  'wastage.record': [A, M, S],
 
   // --- MODULE 3.11: LEAVE & PAYSLIPS ---
   'leave.apply': [A, M, S, W],

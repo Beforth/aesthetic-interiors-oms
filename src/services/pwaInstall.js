@@ -12,6 +12,9 @@ import { toast } from '../utils/toast';
 const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
 // an iPad calls itself a Mac, but a Mac has no touch screen
 export const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+// On an iPhone only Safari can surely add the app to the home screen: the browsers inside other apps (WhatsApp, Instagram,
+// Gmail, Facebook ...) cannot, and Apple lets no website show an "Install?" question, so the person is guided instead.
+export const isIOSSafari = isIOS && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|FBAN|FBAV|Instagram|Line\/|WhatsApp/.test(ua);
 
 const runningAsApp = () =>
   typeof window !== 'undefined' &&

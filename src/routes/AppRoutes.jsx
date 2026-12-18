@@ -39,7 +39,6 @@ import ComponentsShowcasePage from '../pages/ComponentsShowcasePage';
 import PlaceholderPage from '../pages/PlaceholderPage';
 import WebsiteLeadsPage from '../pages/WebsiteLeadsPage';
 import ClientProjectPage from '../pages/ClientProjectPage';
-import ClientExpensesPage from '../pages/ClientExpensesPage';
 import AppHomePage from '../pages/AppHomePage';
 import { usesHomeScreen } from '../config/appMode';
 import SharedProjectPage from '../pages/SharedProjectPage';
@@ -122,15 +121,9 @@ function useShellChildren() {
         {/* The phone-style home screen (app icons) for roles that use it */}
         <Route path="home" element={usesHomeScreen(currentUser) ? <AppHomePage /> : <Navigate to={defaultDestination} replace />} />
 
-        {/* A client's expenses, project by project */}
-        <Route
-          path="project-expenses"
-          element={
-            <RoleRoute permission="payments.client.viewOwn">
-              <ClientExpensesPage />
-            </RoleRoute>
-          }
-        />
+        {/* A client's expenses page is switched off for now: clients are not shown the project's expenses
+            (the backend sends no expense bill to clients, see portal.services.SHOW_EXPENSES_TO_CLIENT). */}
+        <Route path="project-expenses" element={<Navigate to={defaultDestination} replace />} />
 
         {/* 3. Projects (All roles - row-level filtered in projectService) */}
         <Route
@@ -298,7 +291,7 @@ function useShellChildren() {
         <Route
           path="expenses/wastage"
           element={
-            <RoleRoute permissions={['payments.labour.manage', 'expenses.requestOwn']}>
+            <RoleRoute permissions={['payments.labour.manage', 'wastage.record']}>
               <WastagePage />
             </RoleRoute>
           }

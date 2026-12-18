@@ -78,7 +78,6 @@ const REPORT_CATEGORIES = [
     icon: WalletIcon,
     items: [
       { id: 'client-receipts', label: 'Client receipts', desc: 'Instalments with project, client, amount, due date and unpaid balance.' },
-      { id: 'labour-payouts', label: 'Labour payouts', desc: 'Employee-wise payouts with trade, project, amount and payment status.' },
     ],
   },
 ];
@@ -295,7 +294,7 @@ function isAttendanceReport(id) {
 }
 
 function isPaymentReport(id) {
-  return ['client-receipts', 'labour-payouts'].includes(id);
+  return ['client-receipts'].includes(id);
 }
 
 function isProjectReport(id) {
@@ -407,26 +406,6 @@ function paymentCsvConfig(reportId, rows) {
         row.paidDate,
         row.paymentMode,
         row.receiptNumber,
-      ]),
-    };
-  }
-
-  if (reportId === 'labour-payouts') {
-    return {
-      filename: 'labour-payouts.csv',
-      headers: ['Employee', 'Trade', 'Project', 'Wage type', 'Rate', 'Units', 'Amount', 'Status', 'Paid date', 'Mode', 'Voucher'],
-      rows: rows.map((row) => [
-        row.employeeName,
-        row.trade,
-        row.projectName,
-        titleCase(row.wageType),
-        row.rate,
-        row.units,
-        row.amount,
-        titleCase(row.status),
-        row.paidDate,
-        row.paymentMode,
-        row.voucherNumber,
       ]),
     };
   }
@@ -683,8 +662,6 @@ export function ReportsPage() {
       request = projectService.getAllProjects();
     } else if (activeReportId === 'project-collections' || activeReportId === 'client-receipts') {
       request = apiClient.getAll('/payments/schedules/');
-    } else if (activeReportId === 'labour-payouts') {
-      request = apiClient.getAll('/payments/labour/');
     }
 
     Promise.resolve(request)
@@ -1207,23 +1184,6 @@ export function ReportsPage() {
       ])
     );
 
-  const renderLabourPayoutsTable = () =>
-    renderProjectTable(
-      ['Employee', 'Trade', 'Project', 'Wage type', 'Rate', 'Units', 'Amount', 'Status', 'Paid date', 'Voucher'],
-      reportRows.map((row) => [
-        row.employeeName,
-        row.trade,
-        row.projectName,
-        titleCase(row.wageType),
-        <span className="font-mono">{formatMoney(row.rate)}</span>,
-        `${row.units ?? '—'}${row.unitLabel ? ` ${row.unitLabel}` : ''}`,
-        <span className="font-mono font-semibold text-foreground">{formatMoney(row.amount)}</span>,
-        <ReportStatusPill value={row.status} />,
-        row.paidDate,
-        row.voucherNumber,
-      ])
-    );
-
   const renderLeaveBalanceTable = () =>
     renderProjectTable(
       ['Employee', 'Code', 'Leave type', 'Accrued', 'Consumed', 'Remaining'],
@@ -1303,7 +1263,6 @@ export function ReportsPage() {
     else if (activeReportId === 'payment-sheet') table = renderPaymentSheetTable();
     else if (activeReportId === 'dept-cost') table = renderCostTable();
     else if (activeReportId === 'client-receipts') table = renderClientReceiptsTable();
-    else if (activeReportId === 'labour-payouts') table = renderLabourPayoutsTable();
 
     return renderReportShell(table);
   };

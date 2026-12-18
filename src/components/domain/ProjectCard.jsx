@@ -9,7 +9,7 @@ import {
 import { formatCurrency } from '../../utils/formatters';
 import { calculateProgress, hasLateStages } from '../../utils/progress';
 import { cn } from '../../lib/utils';
-import { useCanSeeStages } from '../../hooks/usePermission';
+import usePermission, { useCanSeeStages } from '../../hooks/usePermission';
 
 /**
  * Domain card representing a Project entity with progress, kanban draggable support, late stage alerts, and deletion.
@@ -39,6 +39,8 @@ export function ProjectCard({
   onDelete,
 }) {
   const showStages = useCanSeeStages(); // an employee sees the progress, not the stages
+  // the site address is the client's address: owner, managers and the client only, never site staff
+  const showAddress = usePermission('clients.view') || usePermission('projects.viewOwn');
   const progress = calculateProgress(project.stages || []);
   const isDelayed = showStages && hasLateStages(project.stages || []);
 
@@ -107,9 +109,11 @@ export function ProjectCard({
         </div>
 
         {/* Site Location Address */}
-        <div className="text-[11px] text-muted-foreground mb-3 truncate">
-          {project.siteAddress || 'No site address provided'}
-        </div>
+        {showAddress && (
+          <div className="text-[11px] text-muted-foreground mb-3 truncate">
+            {project.siteAddress || 'No site address provided'}
+          </div>
+        )}
 
         {/* Progress */}
         <div className="mb-3">
@@ -133,14 +137,19 @@ export function ProjectCard({
 
       {/* Footer: Total Cost & Team Avatars / Advance button */}
       <div className="flex items-center justify-between border-t border-border/70 pt-3 text-xs mt-auto">
-        <div className="flex flex-col">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Total Cost
-          </span>
-          <span className="text-sm font-bold font-mono tracking-tight text-foreground">
-            {formatCurrency(project.totalCost)}
-          </span>
-        </div>
+        {/* the contract value comes only to the owner, managers and the client (null for site staff) */}
+        {project.totalCost != null ? (
+          <div className="flex flex-col">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Total Cost
+            </span>
+            <span className="text-sm font-bold font-mono tracking-tight text-foreground">
+              {formatCurrency(project.totalCost)}
+            </span>
+          </div>
+        ) : (
+          <span />
+        )}
 
         <div className="flex items-center gap-2">
           {assignedTeam.length > 0 ? (

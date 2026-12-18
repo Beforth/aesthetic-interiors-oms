@@ -19,7 +19,6 @@ import {
   ClipboardCheckIcon,
   ClockIcon,
   CalendarIcon,
-  WalletIcon,
   BuildingIcon,
   IndianRupeeIcon,
   CheckIcon,
@@ -33,7 +32,6 @@ import {
 const KIND_ICONS = {
   leave_request:      CalendarIcon,
   attendance_request: ClockIcon,
-  labour_payout:      WalletIcon,
   agency_payout:      BuildingIcon,
   installment:        IndianRupeeIcon,
   project_stage:      ClipboardCheckIcon,
@@ -42,7 +40,6 @@ const KIND_ICONS = {
 const KIND_LABELS = {
   leave_request:      'Leave',
   attendance_request: 'Attendance',
-  labour_payout:      'Labour payout',
   agency_payout:      'Agency bill',
   installment:        'Client payment',
   project_stage:      'Project stage',

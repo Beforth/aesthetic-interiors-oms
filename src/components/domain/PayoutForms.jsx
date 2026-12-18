@@ -18,8 +18,8 @@ import FormDraft, { clearDraft } from './FormDraft';
 /**
  * The forms that put money owed to people on record, shared by Payments → Pay and a project's Payments tab:
  *
- *  - BillFormModal: a bill from an agency (stage work) or a vendor (material), optionally with what is paid now;
- *  - LabourFormModal: a payout to an employee (daily wage or piece rate).
+ *  - BillFormModal: a bill from an agency (stage work) or a vendor (material), optionally with what is paid now.
+ *  (There are no labour payouts: the company has no labour of its own.)
  *
  * They start empty: nothing is filled in for the person, so no made-up amount can be saved by accident. In live mode
  * they talk to the server directly and report its errors; nothing falls back to sample data.
@@ -28,37 +28,6 @@ import FormDraft, { clearDraft } from './FormDraft';
 export const PAYMENT_MODES = ['Bank Transfer', 'UPI', 'Cheque', 'Cash'];
 const today = () => new Date().toISOString().slice(0, 10);
 const plainId = (value) => String(value ?? '').replace(/^[a-z]/i, '');
-
-const labelClass = 'block text-[11px] font-bold uppercase tracking-wider text-muted-foreground';
-
-function Field({ label, required, children, hint }) {
-  return (
-    <div className="space-y-1.5">
-      <label className={labelClass}>
-        {label}
-        {required && <span className="text-destructive"> *</span>}
-      </label>
-      {children}
-      {hint && <p className="mt-1 text-[10px] text-muted-foreground">{hint}</p>}
-    </div>
-  );
-}
-
-function ProjectField({ projects, value, onChange, fixed }) {
-  if (fixed) return null;
-  return (
-    <Field label="Project" required>
-      <SelectField value={value} onChange={(e) => onChange(e.target.value)} className="w-full">
-        <option value="">Choose a project…</option>
-        {projects.map((p) => (
-          <option key={p.id} value={plainId(p.id)}>
-            {p.name}
-          </option>
-        ))}
-      </SelectField>
-    </Field>
-  );
-}
 
 // --------------------------------------------------------------------------- agency / vendor bill
 
@@ -100,7 +69,6 @@ function BillField({ label, required, hint, children }) {
 
 /** One draft per kind of bill, and apart for each project's own tab. */
 export const billDraftKey = (kind, projectId = '') => `new-bill-${kind}${projectId ? `-p${plainId(projectId)}` : ''}`;
-export const labourDraftKey = (projectId = '') => `new-labour${projectId ? `-p${plainId(projectId)}` : ''}`;
 
 export function BillFormModal({ isOpen, onClose, onSaved, kind = 'agency', agencies = [], projects = [], projectId = '', bill: editing = null }) {
   const toast = useToast();
@@ -398,136 +366,3 @@ export function BillFormModal({ isOpen, onClose, onSaved, kind = 'agency', agenc
 }
 
 // --------------------------------------------------------------------------- labour payout
-
-const emptyLabour = (projectId = '') => ({
-  employeeName: '',
-  trade: '',
-  projectId,
-  wageType: 'Daily Wage',
-  rate: '',
-  units: '1',
-  unitLabel: 'Days',
-  status: 'approved',
-  paidDate: today(),
-  paymentMode: 'Cash',
-  notes: '',
-});
-
-export function LabourFormModal({ isOpen, onClose, onSaved, projects = [], projectId = '' }) {
-  const toast = useToast();
-  const [form, setForm] = useState(emptyLabour(projectId));
-  const [saving, setSaving] = useState(false);
-  const fixedProject = Boolean(projectId);
-
-  useEffect(() => {
-    if (isOpen) setForm(emptyLabour(projectId ? plainId(projectId) : ''));
-  }, [isOpen, projectId]);
-
-  const set = (patch) => setForm((prev) => ({ ...prev, ...patch }));
-  const amount = Math.round((Number(form.rate) || 0) * (Number(form.units) || 0) * 100) / 100;
-
-  const save = async (event) => {
-    event.preventDefault();
-    if (!form.employeeName.trim()) return toast.error('Enter the employee name.');
-    if (!form.projectId) return toast.error('Choose the project.');
-    if (amount <= 0) return toast.error('Enter the rate and the number of days or pieces.');
-    const body = {
-      employeeName: form.employeeName.trim(),
-      trade: form.trade.trim(),
-      projectId: Number(plainId(form.projectId)),
-      wageType: form.wageType,
-      rate: Number(form.rate),
-      units: Number(form.units),
-      unitLabel: form.unitLabel,
-      amount,
-      status: form.status,
-      notes: form.notes.trim(),
-      ...(form.status === 'paid' ? { paidDate: form.paidDate, paymentMode: form.paymentMode } : {}),
-    };
-    setSaving(true);
-    try {
-      if (isDebug()) await paymentService.createLabourPayout({ ...body, projectId: form.projectId });
-      else await apiClient.post('/payments/labour/', body);
-      clearDraft(labourDraftKey(projectId));
-      toast.success('Labour payout recorded');
-      onSaved?.();
-      onClose();
-    } catch (err) {
-      toast.error(err?.message || 'Could not record the labour payout.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Drawer
-      isOpen={isOpen}
-      onClose={() => !saving && onClose()}
-      title="Record labour payout"
-      subtitle="Money owed or paid to an employee for work on a project."
-      size="wide"
-      bodyClassName="p-6 sm:p-8"
-      footer={
-        <>
-          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button type="submit" form="labour-form" size="sm" disabled={saving}>
-            {saving ? 'Saving…' : 'Save payout'}
-          </Button>
-        </>
-      }
-    >
-      <form id="labour-form" onSubmit={save} className="space-y-6">
-        <FormDraft formKey={labourDraftKey(projectId)} data={form} onRestore={(saved) => setForm((prev) => ({ ...prev, ...saved }))} />
-        <div className="grid grid-cols-1 gap-x-6 gap-y-6 sm:grid-cols-2">
-          <Field label="Employee name" required>
-            <Input value={form.employeeName} onChange={(e) => set({ employeeName: e.target.value })} className="w-full" />
-          </Field>
-          <Field label="Trade" hint="Shown on the client's bill instead of the name.">
-            <Input value={form.trade} onChange={(e) => set({ trade: e.target.value })} placeholder="e.g. Painter" className="w-full" />
-          </Field>
-          <ProjectField projects={projects} value={form.projectId} onChange={(projectValue) => set({ projectId: projectValue })} fixed={fixedProject} />
-          <Field label="Wage type">
-            <SelectField
-              value={form.wageType}
-              onChange={(e) => set({ wageType: e.target.value, unitLabel: e.target.value === 'Daily Wage' ? 'Days' : 'Pieces' })}
-              className="w-full"
-            >
-              <option value="Daily Wage">Daily wage</option>
-              <option value="Piece-Rate">Piece rate</option>
-            </SelectField>
-          </Field>
-          <MoneyInput label={form.wageType === 'Daily Wage' ? 'Rate per day (₹)' : 'Rate per piece (₹)'} required min="0" value={form.rate} onChange={(e) => set({ rate: e.target.value })} />
-          <Field label={form.wageType === 'Daily Wage' ? 'Days' : 'Pieces'} required>
-            <Input type="number" min="0" step="0.5" value={form.units} onChange={(e) => set({ units: e.target.value })} className="w-full" />
-          </Field>
-          <Field label="Status">
-            <SelectField value={form.status} onChange={(e) => set({ status: e.target.value })} className="w-full">
-              <option value="pending">To approve</option>
-              <option value="approved">Approved, to pay</option>
-              <option value="paid">Paid now</option>
-            </SelectField>
-          </Field>
-          {form.status === 'paid' && (
-            <Field label="Paid on / mode">
-              <div className="flex gap-2">
-                <DateInput value={form.paidDate} max={today()} onChange={(e) => set({ paidDate: e.target.value })} className="w-full" />
-                <SelectField value={form.paymentMode} onChange={(e) => set({ paymentMode: e.target.value })} className="w-32">
-                  {PAYMENT_MODES.map((mode) => (
-                    <option key={mode} value={mode}>
-                      {mode}
-                    </option>
-                  ))}
-                </SelectField>
-              </div>
-            </Field>
-          )}
-        </div>
-        <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-          Amount: <span className="font-mono font-semibold text-foreground">₹{amount.toLocaleString('en-IN')}</span>
-        </p>
-      </form>
-    </Drawer>
-  );
-}

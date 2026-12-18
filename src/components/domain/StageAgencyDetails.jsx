@@ -16,8 +16,9 @@ const heading = 'text-xs font-bold uppercase tracking-wider text-muted-foregroun
  * @param {boolean} [props.canSeeMoney]
  * @param {function(string): void} [props.onRemoveExtra] - Takes the id of an extra amount entered by mistake
  * @param {function(): void} props.onClose
+ * @param {React.ReactNode} [props.children] - Shown at the end, under its own heading (the stage's documents)
  */
-export default function StageAgencyDetails({ stage, agencies = [], canSeeMoney = false, onRemoveExtra, onClose }) {
+export default function StageAgencyDetails({ stage, agencies = [], canSeeMoney = false, onRemoveExtra, onClose, children }) {
   // ids can arrive as 5, '5' or 'a5' depending on where the list came from
   const idOf = (value) => String(value ?? '').replace(/^a/i, '');
   const agency = stage?.agencyId ? agencies.find((a) => idOf(a.id) === idOf(stage.agencyId)) : null;
@@ -50,7 +51,7 @@ export default function StageAgencyDetails({ stage, agencies = [], canSeeMoney =
     <Modal
       isOpen={Boolean(stage)}
       onClose={onClose}
-      title={stage ? `${stage.name}: agency details` : ''}
+      title={stage ? `${stage.name}: stage details` : ''}
       subtitle={agencyName}
       footer={
         <Button type="button" variant="outline" size="sm" onClick={onClose}>
@@ -134,6 +135,13 @@ export default function StageAgencyDetails({ stage, agencies = [], canSeeMoney =
                   {repeat.agencyName ? ` (earlier work by ${repeat.agencyName})` : ''}
                 </p>
               ))}
+            </div>
+          )}
+
+          {children && (
+            <div className="space-y-2 border-t border-border pt-4 text-xs">
+              <p className={heading}>Documents</p>
+              {children}
             </div>
           )}
         </div>

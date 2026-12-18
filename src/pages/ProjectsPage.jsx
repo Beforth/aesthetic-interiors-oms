@@ -224,7 +224,9 @@ function ProjectCard({ project, clientName, onOpen }) {
             <CalendarIcon className="size-3.5 shrink-0" />
             {deadline.label}
           </span>
-          <span className="shrink-0 font-mono text-xs font-semibold text-foreground">{formatCurrency(project.totalCost)}</span>
+          {project.totalCost != null && (
+            <span className="shrink-0 font-mono text-xs font-semibold text-foreground">{formatCurrency(project.totalCost)}</span>
+          )}
         </div>
       </Card>
     </div>
@@ -250,9 +252,11 @@ export function ProjectsPage() {
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
+      // site staff may not read client records (only the client's name, which comes with each project)
+      const canReadClients = hasPermission('clients.view') || isClientOnly;
       const [projectRows, clientRows] = await Promise.all([
         projectService.getAllProjects(currentUser),
-        clientService.getAllClients(currentUser),
+        canReadClients ? clientService.getAllClients(currentUser) : [],
       ]);
       setProjects(projectRows || []);
       setClients(clientRows || []);
@@ -267,7 +271,7 @@ export function ProjectsPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentUser, toast, isClientOnly, navigate]);
+  }, [currentUser, toast, isClientOnly, navigate, hasPermission]);
 
   useEffect(() => {
     fetchAll();
@@ -374,7 +378,7 @@ export function ProjectsPage() {
         <MobileFilters active={(statusFilter !== 'ALL' ? 1 : 0) + (sortBy !== 'newest' ? 1 : 0)}>
           <div className="col-span-2 flex flex-wrap gap-2 lg:hidden">{statusChips}</div>
           <div className="w-32 shrink-0 sm:w-48">
-            <Select aria-label="Sort" value={sortBy} onChange={(event) => setSortBy(event.target.value)} options={SORT_OPTIONS} />
+            <Select aria-label="Sort" value={sortBy} onChange={(event) => setSortBy(event.target.value)} options={SORT_OPTIONS.filter((o) => o.value !== 'cost_desc' || hasPermission('clients.view') || isClientOnly)} />
           </div>
           {hasActiveFilters && (
             <Button variant="ghost" size="sm" onClick={clearFilters}>

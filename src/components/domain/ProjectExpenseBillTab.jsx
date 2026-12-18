@@ -13,14 +13,14 @@ import SelectField from '../ui/SelectField';
 import Input from '../ui/Input';
 import EmptyState from '../ui/EmptyState';
 import ProjectExpenseBill from './ProjectExpenseBill';
-import { BillFormModal, LabourFormModal, billDraftKey, labourDraftKey } from './PayoutForms';
+import { BillFormModal, billDraftKey } from './PayoutForms';
 import FormDraft, { clearDraft, useDraftOpener } from './FormDraft';
 
 /**
- * The owner's "Client Expense Bill" tab on a project: every agency, vendor and labour cost (and the other expenses)
+ * The owner's "Client Expense Bill" tab on a project: every agency and vendor cost (and the other expenses)
  * exactly as the client sees it, and where those bills are handled:
  *
- *  - "Add agency bill", "Add vendor bill", "Add labour" record a new cost;
+ *  - "Add agency bill", "Add vendor bill" record a new cost (there is no labour: the company has none);
  *  - each line has "Pay" / "Mark paid" and, for a bill, "Edit". A changed amount keeps the old one, so the client and
  *    the owner both see the history, and the owner can add the reason;
  *  - the eye hides a line from the client.
@@ -37,15 +37,14 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
   const toast = useToast();
   const apiId = String(projectId).replace(/^P/i, '');
   const [bill, setBill] = useState(null);
-  const [payouts, setPayouts] = useState({ bills: [], labour: [] });
+  const [payouts, setPayouts] = useState({ bills: [] });
   const [agencies, setAgencies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [billKind, setBillKind] = useState(null); // 'agency' | 'vendor' while adding a bill
   const [editingBill, setEditingBill] = useState(null);
-  const [addingLabour, setAddingLabour] = useState(false);
-  const [paying, setPaying] = useState(null); // { kind: 'agency' | 'labour', row }
+  const [paying, setPaying] = useState(null); // { kind: 'agency', row }
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -53,13 +52,12 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
     setLoading(true);
     setError('');
     try {
-      const [costBill, bills, labour] = await Promise.all([
+      const [costBill, bills] = await Promise.all([
         portalService.getCostBill(projectId),
         apiClient.getAll('/payments/agency-payouts/', { project: apiId }).catch(() => []),
-        apiClient.getAll('/payments/labour/', { project: apiId }).catch(() => []),
       ]);
       setBill(costBill);
-      setPayouts({ bills: Array.isArray(bills) ? bills : [], labour: Array.isArray(labour) ? labour : [] });
+      setPayouts({ bills: Array.isArray(bills) ? bills : [] });
     } catch (err) {
       setError(err?.message || 'Could not load the expense bill.');
     } finally {
@@ -81,8 +79,7 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
   const lookup = useMemo(() => {
     const byStage = new Map(payouts.bills.filter((b) => b.stageId).map((b) => [String(b.stageId), b]));
     const byBill = new Map(payouts.bills.map((b) => [String(b.id), b]));
-    const byLabour = new Map(payouts.labour.map((l) => [String(l.id), l]));
-    return { byStage, byBill, byLabour };
+    return { byStage, byBill };
   }, [payouts]);
 
   // costs not on the client's bill yet: waiting for approval and nothing paid
@@ -91,16 +88,12 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
       ...payouts.bills
         .filter((b) => !b.stageId && b.approvalStatus !== 'approved' && b.approvalStatus !== 'rejected' && num(b.paidAmount) === 0)
         .map((row) => ({ kind: 'agency', row, label: row.workStage || 'Contract work', who: row.agencyName, amount: row.billAmount })),
-      ...payouts.labour
-        .filter((l) => !['approved', 'paid', 'rejected'].includes(l.status))
-        .map((row) => ({ kind: 'labour', row, label: row.trade || 'Labour', who: row.employeeName, amount: row.amount })),
     ],
     [payouts]
   );
 
   useDraftOpener(billDraftKey('agency', apiId), 'Agency bill', () => setBillKind('agency'));
   useDraftOpener(billDraftKey('vendor', apiId), 'Vendor bill', () => setBillKind('vendor'));
-  useDraftOpener(labourDraftKey(apiId), 'Labour payout', () => setAddingLabour(true));
 
   const openPay = (kind, row) => {
     setPaying({ kind, row });
@@ -121,8 +114,6 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
           paymentMode: form.mode,
           transactionRef: form.reference,
         });
-      } else {
-        await apiClient.post(`/payments/labour/${row.id}/pay/`, { paidDate: form.date, paymentMode: form.mode });
       }
       clearDraft(`pay-${kind}-${row.id}`);
       toast.success('Payment recorded. The client sees it on the bill.');
@@ -197,16 +188,6 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
         );
       }
     }
-    if (item.source === 'labour') {
-      const row = lookup.byLabour.get(String(item.sourceId));
-      if (row && row.status !== 'paid') {
-        buttons.push(
-          <Button key="paid" size="xs" onClick={() => openPay('labour', row)}>
-            Mark paid
-          </Button>
-        );
-      }
-    }
     return buttons.length ? <div className="inline-flex items-center gap-1.5">{buttons}</div> : null;
   };
 
@@ -246,9 +227,6 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
           <Button variant="outline" size="sm" leadingIcon="plus" onClick={() => setBillKind('vendor')}>
             Vendor bill
           </Button>
-          <Button variant="outline" size="sm" leadingIcon="plus" onClick={() => setAddingLabour(true)}>
-            Labour
-          </Button>
         </div>
       </div>
 
@@ -265,20 +243,14 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
                   <span className="text-muted-foreground"> · {who}</span>
                 </span>
                 <span className="font-mono text-[13px] font-semibold tabular-nums">{formatCurrency(amount)}</span>
-                {kind === 'agency' ? (
-                  <span className="inline-flex gap-1.5">
-                    <Button size="xs" onClick={() => openPay('agency', row)}>
-                      Pay
-                    </Button>
-                    <Button size="xs" variant="outline" leadingIcon="edit" onClick={() => setEditingBill(row)}>
-                      Edit
-                    </Button>
-                  </span>
-                ) : (
-                  <Button size="xs" onClick={() => openPay('labour', row)}>
-                    Mark paid
+                <span className="inline-flex gap-1.5">
+                  <Button size="xs" onClick={() => openPay('agency', row)}>
+                    Pay
                   </Button>
-                )}
+                  <Button size="xs" variant="outline" leadingIcon="edit" onClick={() => setEditingBill(row)}>
+                    Edit
+                  </Button>
+                </span>
               </li>
             ))}
           </ul>
@@ -306,17 +278,14 @@ export function ProjectExpenseBillTab({ projectId, onOpenStages }) {
         }}
         onSaved={load}
       />
-      <LabourFormModal isOpen={addingLabour} projectId={apiId} onClose={() => setAddingLabour(false)} onSaved={load} />
 
       <Modal
         isOpen={Boolean(paying)}
         onClose={() => !saving && setPaying(null)}
-        title={paying?.kind === 'agency' ? 'Record a payment' : 'Mark labour paid'}
+        title="Record a payment"
         subtitle={
           paying
-            ? paying.kind === 'agency'
-              ? `${paying.row.workStage || 'Contract work'} · ${paying.row.agencyName} · ${formatCurrency(paying.row.pendingBalance)} still owed`
-              : `${paying.row.employeeName} · ${formatCurrency(paying.row.amount)}`
+            ? `${paying.row.workStage || 'Contract work'} · ${paying.row.agencyName} · ${formatCurrency(paying.row.pendingBalance)} still owed`
             : ''
         }
         size="sm"

@@ -258,6 +258,43 @@ const mockProjectService = {
     }, 'Project stages updated');
   },
 
+  /** Mock mode keeps the files only for this browser session (object URLs), enough to try the screens. */
+  async addStageDocuments(projectId, stageId, files) {
+    return apiClient.execute(async () => {
+      const projects = getStoredProjects();
+      const project = projects.find((p) => p.id === projectId);
+      if (!project) return null;
+      const added = Array.from(files || []).map((file, index) => ({
+        id: `doc_${Date.now()}_${index}`,
+        name: file.name,
+        url: URL.createObjectURL(file),
+        type: file.type,
+        size: file.size,
+        isImage: (file.type || '').startsWith('image/'),
+        uploadedAt: new Date().toISOString(),
+        uploadedBy: '',
+      }));
+      project.stages = project.stages.map((stg) =>
+        stg.id === stageId ? { ...stg, documents: [...(stg.documents || []), ...added] } : stg
+      );
+      saveProjects(projects);
+      return project;
+    }, 'Documents attached');
+  },
+
+  async deleteStageDocument(projectId, stageId, documentId) {
+    return apiClient.execute(async () => {
+      const projects = getStoredProjects();
+      const project = projects.find((p) => p.id === projectId);
+      if (!project) return null;
+      project.stages = project.stages.map((stg) =>
+        stg.id === stageId ? { ...stg, documents: (stg.documents || []).filter((d) => d.id !== documentId) } : stg
+      );
+      saveProjects(projects);
+      return project;
+    }, 'Document removed');
+  },
+
   async updateStageStatus(projectId, stageId, newStatus) {
     return apiClient.execute(async () => {
       const projects = getStoredProjects();
@@ -486,6 +523,17 @@ const liveProjectService = {
       return project;
     }
     return apiClient.put(`${PROJECT_URL}${projectId}/stages/`, { stages: stages.map(toApiStage) });
+  },
+
+  /** Uploads drawings, photos or PDFs to one stage and returns the whole project afterwards. */
+  async addStageDocuments(projectId, stageId, files) {
+    const form = new FormData();
+    Array.from(files || []).forEach((file) => form.append('files', file));
+    return apiClient.request(`${PROJECT_URL}${projectId}/stages/${stageId}/documents/`, { method: 'POST', body: form });
+  },
+
+  async deleteStageDocument(projectId, stageId, documentId) {
+    return apiClient.delete(`${PROJECT_URL}${projectId}/stages/${stageId}/documents/${documentId}/`);
   },
 
   async updateStageStatus(projectId, stageId, newStatus) {

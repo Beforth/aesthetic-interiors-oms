@@ -69,18 +69,6 @@ export const navigationItems = [
     bottomNavPriority: 5,
   },
   {
-    // a client's own page: pick a project, see what has been spent on it
-    id: 'client-expenses',
-    label: 'Expenses',
-    path: '/project-expenses',
-    icon: 'receipt',
-    permission: 'payments.client.viewOwn',
-    // staff see money under Payments and Expenses, so this client page stays out of their sidebar
-    hiddenWith: ['payments.client.manage', 'payments.labour.manage'],
-    roles: [ROLES.CLIENT],
-    bottomNavPriority: 4,
-  },
-  {
     id: 'payments',
     label: 'Payments',
     path: '/payments/received',
@@ -123,8 +111,10 @@ export const navigationItems = [
         path: '/expenses/advances',
       },
       {
+        // the manager and the site supervisor record wastage; employees do not
         label: 'Wastage',
         path: '/expenses/wastage',
+        permission: 'wastage.record',
       },
     ],
   },

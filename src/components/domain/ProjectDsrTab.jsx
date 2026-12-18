@@ -57,7 +57,9 @@ function localEntries(projectName) {
 }
 
 export function ProjectDsrTab({ projectId, projectName }) {
-  const seesEveryone = usePermission('dsr.viewAll');
+  // the owner and managers see everyone's reports; the project's own team (supervisors, employees) sees every report
+  // logged on a project they are on
+  const seesEveryone = usePermission('dsr.viewAll') || usePermission('projects.viewAssigned');
   const apiId = String(projectId).replace(/^P/i, '');
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);

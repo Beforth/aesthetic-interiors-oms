@@ -19,7 +19,6 @@ import {
   EditIcon,
   LayersIcon,
   PackageIcon,
-  UsersIcon,
   ReceiptIcon,
   ChevronDownIcon,
 } from '../ui/icons';
@@ -30,7 +29,7 @@ import {
  * with the old amount, the date and the reason underneath.
  *
  * Kept light on purpose: one summary card (spent, paid, still to pay, and where the money went), then one table,
- * newest first, that can be searched, sorted and narrowed to one kind of cost: agency work, vendors, labour or other
+ * newest first, that can be searched, sorted and narrowed to one kind of cost: agency work, vendors or other
  * expenses. Each kind has its own colour so they never blur together.
  *
  * `renderActions(item)` (owner only) adds buttons to a line, such as "Pay" or "Edit". Receipts of other expenses
@@ -52,15 +51,14 @@ const STATUS = {
 const PARTIES = {
   agency: { label: 'Agency work', icon: LayersIcon, color: 'var(--chart-1)' },
   vendor: { label: 'Vendors', icon: PackageIcon, color: 'var(--chart-2)' },
-  labour: { label: 'Labour', icon: UsersIcon, color: 'var(--chart-3)' },
   other: { label: 'Other expenses', icon: ReceiptIcon, color: 'var(--chart-4)' },
 };
-const PARTY_ORDER = ['agency', 'vendor', 'labour', 'other'];
+// no labour: the company has none (labour payouts are switched off)
+const PARTY_ORDER = ['agency', 'vendor', 'other'];
 
 // older data has no `party`: work it out from where the line came from
 function partyOf(item) {
   if (item.party && PARTIES[item.party]) return item.party;
-  if (item.source === 'labour') return 'labour';
   if (item.source === 'expense' || item.source === 'other' || item.party === 'site') return 'other';
   if (item.source === 'agency_bill' && /vendor/i.test(item.detail || '')) return 'vendor';
   return 'agency';
@@ -514,7 +512,7 @@ export function ProjectExpenseBill({ bill, editable = false, busyId = null, onTo
         <EmptyState
           icon="folder"
           title="No expenses yet"
-          description="Costs will appear here as soon as stage work, bills, labour or other expenses are recorded for this project."
+          description="Costs will appear here as soon as stage work, bills or other expenses are recorded for this project."
         />
       ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-card">
