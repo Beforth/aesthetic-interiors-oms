@@ -957,13 +957,13 @@ export function UsersPage() {
         loading={deleteUserLoading}
       />
 
-      {/* Add / edit user: a half-width panel from the right */}
+      {/* Add / edit user: a wide panel from the right */}
       <Drawer
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={editingUser ? `Edit User: ${editingUser.name}` : 'Add New User'}
         subtitle="Profile, role and sign-in details"
-        size="half"
+        size="wide"
         footer={
           <>
             <Button variant="outline" size="sm" onClick={() => setIsModalOpen(false)}>
