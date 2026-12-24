@@ -72,7 +72,7 @@ export function HRWorkforceOverview({
       const formattedLeaves = pendingLeaves.map((r) => ({
         id: r.id,
         name: r.employeeName || 'Staff Member',
-        leaveType: r.leaveType || 'Privileged Leave',
+        leaveType: r.leaveType || 'Leave',
         duration: r.durationDays ? `${r.durationDays} d` : '1 d',
         status: 'pending',
         statusLabel: 'Pending',

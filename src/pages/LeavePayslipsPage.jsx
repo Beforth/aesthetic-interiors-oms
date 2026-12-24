@@ -13,6 +13,7 @@ import { mockLeaveBalances, mockLeaveApplications, mockPayslips } from '../data/
 // what the page shows when there is nothing yet: the sample rows only in debug mode, which has no server
 const NO_BALANCES = isDebug() ? mockLeaveBalances : { employeeName: '', totalAllotted: 0, used: 0, balance: 0, categories: [] };
 const NO_APPLICATIONS = isDebug() ? mockLeaveApplications : [];
+const DEBUG_LEAVE_TYPES = isDebug() ? mockLeaveBalances.categories.map((c) => c.type) : [];
 const NO_PAYSLIPS = isDebug() ? mockPayslips : [];
 
 import PageHeader from '../components/ui/PageHeader';
@@ -173,11 +174,35 @@ export function LeavePayslipsPage() {
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   useDraftOpener('payslip-leave', 'Leave request', () => setIsApplyModalOpen(true));
   const [applyForm, setApplyForm] = useState({
-    leaveType: 'Privileged Leave',
+    leaveType: '',
     startDate: new Date().toISOString().split('T')[0],
     endDate: new Date().toISOString().split('T')[0],
     reason: '',
   });
+
+  // the leave types set up by the admin
+  const [leaveTypes, setLeaveTypes] = useState(DEBUG_LEAVE_TYPES);
+  const [typesNote, setTypesNote] = useState(isDebug() ? '' : 'Loading…'); // shown while there is nothing to choose
+  useEffect(() => {
+    if (isDebug()) return undefined;
+    let alive = true;
+    apiClient
+      .get('/leave/types/')
+      .then((rows) => {
+        if (!alive) return;
+        setLeaveTypes(Array.isArray(rows) ? rows : []);
+        setTypesNote('No leave types added yet');
+      })
+      .catch(() => {
+        if (!alive) return;
+        setTypesNote('Could not load, reopen this page');
+        toast.error('Could not load the leave types');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const applyType = leaveTypes.includes(applyForm.leaveType) ? applyForm.leaveType : leaveTypes[0] || '';
 
   const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
   const [generateMonth, setGenerateMonth] = useState('October 2026');
@@ -280,6 +305,11 @@ export function LeavePayslipsPage() {
       return;
     }
 
+    if (!applyType) {
+      toast.error('Choose a leave type');
+      return;
+    }
+
     const reasonErr = validateRequired(applyForm.reason, 'Reason for leave', 5);
     if (reasonErr) {
       toast.error(reasonErr);
@@ -296,7 +326,7 @@ export function LeavePayslipsPage() {
         employeeId: currentUser?.id,
         employeeName: currentUser?.name,
         department: currentUser?.role || 'Staff',
-        leaveType: applyForm.leaveType,
+        leaveType: applyType,
         startDate: applyForm.startDate,
         endDate: applyForm.endDate,
         durationDays: diffDays,
@@ -308,7 +338,7 @@ export function LeavePayslipsPage() {
       toast.success(`Leave application for ${diffDays} day(s) submitted for manager approval`);
       setIsApplyModalOpen(false);
       setApplyForm({
-        leaveType: 'Privileged Leave',
+        leaveType: '',
         startDate: new Date().toISOString().split('T')[0],
         endDate: new Date().toISOString().split('T')[0],
         reason: '',
@@ -714,13 +744,14 @@ export function LeavePayslipsPage() {
           <div className="space-y-1">
             <label className="block text-[11px] font-bold text-text-muted uppercase">Leave Type</label>
             <SelectField
-              value={applyForm.leaveType}
+              value={applyType}
               onChange={(e) => setApplyForm({ ...applyForm, leaveType: e.target.value })}
               className="w-full"
             >
-              <option value="Privileged Leave">Privileged Leave (7 days remaining)</option>
-              <option value="Medical Leave">Medical Leave (10 days remaining)</option>
-              <option value="Leave Without Pay">Leave Without Pay (33 days remaining)</option>
+              {leaveTypes.length === 0 && <option value="">{typesNote}</option>}
+              {leaveTypes.map((type) => (
+                <option key={type} value={type}>{type}</option>
+              ))}
             </SelectField>
           </div>
 
