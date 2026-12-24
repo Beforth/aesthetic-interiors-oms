@@ -1037,7 +1037,7 @@ export function UsersPage() {
               setFormData({ ...formData, username, usernameTyped: Boolean(editingUser || username) });
               if (formErrors.username) setFormErrors((prev) => ({ ...prev, username: undefined }));
             }}
-            helperText={editingUser ? 'They sign in with this or their email. The password stays the same.' : 'Filled from the email; you can change it. They sign in with this or their email.'}
+            helperText={editingUser ? undefined : 'Filled from the email; you can change it.'}
             error={formErrors.username}
           />
 
@@ -1082,7 +1082,7 @@ export function UsersPage() {
             value={formData.joinedOn}
             onChange={(e) => setFormData({ ...formData, joinedOn: e.target.value })}
             placeholder=" "
-            helperText="Salary is paid from this day. Left empty, it is today."
+            helperText="Salary is paid from this day."
           />
 
           <Select
