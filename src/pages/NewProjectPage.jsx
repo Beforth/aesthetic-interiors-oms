@@ -605,10 +605,6 @@ export default function NewProjectPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {(showAllMembers ? staff : staff.slice(0, 6)).map((member) => {
                   const isSelected = selectedMemberIds.includes(member.id);
-                  const username =
-                    member.username ||
-                    member.name?.toLowerCase().replace(/\s+/g, '') ||
-                    'user';
 
                   return (
                     <div
@@ -626,7 +622,7 @@ export default function NewProjectPage() {
                           {member.name}
                         </p>
                         <p className="text-[11px] text-muted-foreground truncate">
-                          @{username} · {ROLE_LABELS[member.role] || member.role}
+                          {member.username ? `@${member.username} · ` : ''}{ROLE_LABELS[member.role] || member.role}
                         </p>
                       </div>
 

@@ -22,13 +22,11 @@ function readJson(key, fallback) {
 
 function matchesMockUser(user, identifier) {
   if (!user || !identifier) return false;
-  const idf = identifier.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  const idf = identifier.trim().toLowerCase();
   const username = String(user.username || '').toLowerCase();
   const email = String(user.email || '').toLowerCase();
 
-  // Sign in with the person's own name ("Vikram Jadhav"), username or email
-  const fullName = String(user.name || '').toLowerCase().replace(/[\s_-]+/g, '');
-  return username === idf || fullName === idf || email === identifier.trim().toLowerCase() || email.split('@')[0] === idf;
+  return username === idf || email === idf;
 }
 
 export const authService = {
@@ -63,7 +61,7 @@ export const authService = {
 
       if (!matched) {
         throw new ApiError(
-          `Account "${identifier}" not found. Sign in with your full name or your email.`,
+          `Account "${identifier}" not found. Sign in with your email or username.`,
           400
         );
       }

@@ -10,6 +10,7 @@ export function formatDobToPassword(dob) {
 }
 
 import { apiClient, ApiError, USER_KEY } from './apiClient';
+import { joinName, namesOf, usernameFromEmail } from '../utils/userNames';
 import { isDebug } from '../config/env';
 import { getPermissionsForRole } from '../config/permissions';
 import { mockUsers } from '../data/users';
@@ -84,7 +85,7 @@ function saveLocalUsers(users, notify = true) {
   }
 }
 
-const WRITABLE_FIELDS = ['name', 'email', 'username', 'password', 'phone', 'role', 'title', 'notes', 'birthday', 'joinedOn', 'status', 'shiftId'];
+const WRITABLE_FIELDS = ['name', 'firstName', 'middleName', 'lastName', 'email', 'username', 'password', 'phone', 'role', 'title', 'notes', 'birthday', 'joinedOn', 'status', 'shiftId'];
 
 /** Only the fields the API accepts. Empty text is kept (it clears a field) except an empty password. */
 function toPayload(data) {
@@ -183,9 +184,10 @@ const baseUserService = {
       const local = getLocalUsers();
       const newUser = {
         id: `u_${Date.now()}`,
-        name: userData.name,
+        name: userData.name || joinName(userData),
+        ...namesOf(userData),
         email: userData.email,
-        username: userData.username || userData.email.split('@')[0],
+        username: userData.username || usernameFromEmail(userData.email),
         password: userData.password || (userData.birthday || userData.birthdate ? formatDobToPassword(userData.birthday || userData.birthdate) : 'demo123'),
         phone: userData.phone || '',
         role: userData.role || 'employee',
@@ -218,7 +220,9 @@ const baseUserService = {
     if (isDebug()) {
       const local = getLocalUsers();
       const updated = local.map((u) =>
-        String(u.id) === String(id) ? { ...u, ...updateData } : u
+        String(u.id) === String(id)
+          ? { ...u, ...updateData, name: updateData.firstName !== undefined ? joinName(updateData) : updateData.name || u.name }
+          : u
       );
       saveLocalUsers(updated);
       const user = updated.find((u) => String(u.id) === String(id));
