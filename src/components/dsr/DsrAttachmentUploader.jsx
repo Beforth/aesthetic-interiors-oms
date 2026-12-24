@@ -42,7 +42,7 @@ export function DsrAttachmentUploader({
           continue;
         }
 
-        const processed = await compressImage(file, 1400, 0.82);
+        const processed = await compressImage(file);
         const isImage = processed.type.startsWith('image/');
         const isPdf = processed.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 

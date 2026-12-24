@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useToast } from '../context/ToastContext';
 import { attendanceService } from '../services/attendanceService';
-import { mockLeaveTypes } from '../data/attendance';
 import Button from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
@@ -47,19 +46,13 @@ export function LeaveTypesPage() {
   });
   const [formErrors, setFormErrors] = useState({});
 
-  // Fetch initial leave types on mount. The service reads GET /leave/type-definitions/ in live
-  // mode and falls back to the full local sample list when the backend is empty or unreachable.
   const fetchTypes = async () => {
     try {
       setLoading(true);
       const data = await attendanceService.getLeaveTypes();
-      if (Array.isArray(data) && data.length > 0) {
-        setLeaveTypes(data);
-      } else {
-        setLeaveTypes(mockLeaveTypes);
-      }
-    } catch {
-      setLeaveTypes(mockLeaveTypes);
+      setLeaveTypes(Array.isArray(data) ? data : []);
+    } catch (err) {
+      toast.error(err?.message || 'Could not load the leave types');
     } finally {
       setLoading(false);
     }
@@ -207,8 +200,6 @@ export function LeaveTypesPage() {
     if (Object.keys(errors).length > 0) return;
 
     try {
-      // The service writes to /leave/type-definitions/ when the backend is reachable and keeps
-      // the localStorage implementation as a fallback for offline/mock use.
       if (editingType) {
         await attendanceService.updateLeaveType(editingType.id, {
           ...formData,

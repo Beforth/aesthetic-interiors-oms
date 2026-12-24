@@ -1,7 +1,6 @@
 import { addNotification } from './notificationService';
 import { apiClient } from './apiClient';
 import { withBackend } from './serviceMode';
-import { isDebug } from '../config/env';
 import {
   mockTodayAttendance,
   mockOfficeLocation,
@@ -816,10 +815,6 @@ function normalizeLeaveType(row) {
 }
 
 /** Only numeric ids are persisted rows; local-only ids stay in the localStorage fallback. */
-function isPersistedLeaveTypeId(id) {
-  return isNumericId(id);
-}
-
 function toApiLeaveType(payload) {
   return {
     name: String(payload.name || '').trim(),
@@ -1119,84 +1114,27 @@ const liveAttendanceService = {
     return apiClient.patch(`${BASE}/sites/${id}/`, changes);
   },
 
-  /**
-   * The editable catalogue lives at GET /leave/type-definitions/ and already uses the page's
-   * object shape. Local rows with a different name (including mock-only entries) are preserved,
-   * and an empty or unreachable backend returns the full local list.
-   */
+  /** The leave types set up by the admin (GET /leave/type-definitions/), and nothing else. */
   async getLeaveTypes() {
-    try {
-      const rows = await apiClient.get(LEAVE_TYPE_DEFINITIONS_URL);
-      const backendTypes = (Array.isArray(rows) ? rows : [])
-        .map(normalizeLeaveType)
-        .filter((row) => row.name);
-
-      if (backendTypes.length === 0) return mockAttendanceService.getLeaveTypes();
-
-      const seen = new Set(backendTypes.map((row) => row.name.toLowerCase()));
-      const result = [...backendTypes];
-
-      // Keep local-only additions. Backend rows are authoritative for names they provide.
-      [...getStoredLeaveTypes(), ...mockLeaveTypes].forEach((local) => {
-        if (!local || typeof local.name !== 'string') return;
-        const key = local.name.trim().toLowerCase();
-        if (!key || seen.has(key)) return;
-        seen.add(key);
-        result.push({ ...local });
-      });
-
-      return result;
-    } catch (err) {
-      console.warn('Backend getLeaveTypes failed, falling back to the local leave types:', err);
-      return mockAttendanceService.getLeaveTypes();
-    }
+    const rows = await apiClient.get(LEAVE_TYPE_DEFINITIONS_URL);
+    return (Array.isArray(rows) ? rows : []).map(normalizeLeaveType).filter((row) => row.name);
   },
 
   async addLeaveType(leaveType) {
-    try {
-      const row = await apiClient.post(LEAVE_TYPE_DEFINITIONS_URL, toApiLeaveType(leaveType));
-      return normalizeLeaveType(row);
-    } catch (err) {
-      console.warn('Backend addLeaveType failed, falling back to local storage:', err);
-      return mockAttendanceService.addLeaveType(leaveType);
-    }
+    return normalizeLeaveType(await apiClient.post(LEAVE_TYPE_DEFINITIONS_URL, toApiLeaveType(leaveType)));
   },
 
   async updateLeaveType(id, data) {
-    if (!isPersistedLeaveTypeId(id)) return mockAttendanceService.updateLeaveType(id, data);
-    try {
-      const row = await apiClient.patch(`${LEAVE_TYPE_DEFINITIONS_URL}${id}/`, toApiLeaveType(data));
-      return normalizeLeaveType(row);
-    } catch (err) {
-      console.warn('Backend updateLeaveType failed, falling back to local storage:', err);
-      return mockAttendanceService.updateLeaveType(id, data);
-    }
+    return normalizeLeaveType(await apiClient.patch(`${LEAVE_TYPE_DEFINITIONS_URL}${id}/`, toApiLeaveType(data)));
   },
 
   async deleteLeaveType(id) {
-    if (!isPersistedLeaveTypeId(id)) return mockAttendanceService.deleteLeaveType(id);
-    try {
-      await apiClient.delete(`${LEAVE_TYPE_DEFINITIONS_URL}${id}/`);
-      return { success: true };
-    } catch (err) {
-      console.warn('Backend deleteLeaveType failed, falling back to local storage:', err);
-      return mockAttendanceService.deleteLeaveType(id);
-    }
+    await apiClient.delete(`${LEAVE_TYPE_DEFINITIONS_URL}${id}/`);
+    return { success: true };
   },
 
   async getRequests() {
-    try {
-      const live = (await apiClient.getAll(`${BASE}/requests/`)).map(fromApiRequest);
-      const stored = getStoredRequests();
-      const liveIds = new Set(live.map((r) => String(r.id)));
-      // only what this browser saved while the server could not be reached; never the demo sample rows
-      const sampleIds = new Set(mockAttendanceRequests.map((r) => String(r.id)));
-      const extra = stored.filter((r) => !liveIds.has(String(r.id)) && !sampleIds.has(String(r.id)));
-      return [...extra, ...live];
-    } catch (err) {
-      console.warn('Backend getRequests failed, falling back to local storage:', err);
-      return mockAttendanceService.getRequests();
-    }
+    return (await apiClient.getAll(`${BASE}/requests/`)).map(fromApiRequest);
   },
 
   async submitRequest(req) {
@@ -1243,38 +1181,15 @@ const liveAttendanceService = {
       body.employeeName = req.employeeName;
     }
 
-    try {
-      const res = await apiClient.post(`${BASE}/requests/`, body);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('osm_attendance_requests_updated', { detail: res }));
-      }
-      return fromApiRequest(res);
-    } catch (err) {
-      // If there are explicit field validation errors from backend, rethrow so form can display specific field errors
-      if (err.errors && typeof err.errors === 'object' && Object.keys(err.errors).length > 0) {
-        throw err;
-      }
-      // With the live server, a request kept only in this browser never reaches the owner for approval,
-      // so the person must see the failure instead of a false "submitted".
-      if (!isDebug()) throw err;
-      // If server unreachable, endpoint missing, or returned general 4xx/5xx failure,
-      // save to local mock requests gracefully so user workflows are never blocked
-      console.warn('Backend submitRequest failed, falling back to local storage:', err);
-      const fallbackResult = await mockAttendanceService.submitRequest({
-        ...req,
-        userId: validId,
-      });
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('osm_attendance_requests_updated', { detail: fallbackResult }));
-      }
-      return fallbackResult;
+    const res = await apiClient.post(`${BASE}/requests/`, body);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('osm_attendance_requests_updated', { detail: res }));
     }
+    return fromApiRequest(res);
   },
 
   /** `details` (approve only): what the approver checked: { date, checkInTime, checkOutTime, place, note }. */
   async decideRequest(id, decision, details) {
-    // a request saved only in this browser (`req-…`) is decided here; a server request must succeed on the server
-    if (String(id).startsWith('req-')) return mockAttendanceService.decideRequest(id, decision);
     const res = await apiClient.post(`${BASE}/requests/${id}/${decision === 'approve' ? 'approve' : 'reject'}/`, details);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('osm_attendance_requests_updated', { detail: { id, decision } }));
@@ -1284,16 +1199,11 @@ const liveAttendanceService = {
   },
 
   async withdrawRequest(id) {
-    try {
-      await apiClient.delete(`${BASE}/requests/${id}/`);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('osm_attendance_requests_updated', { detail: { id, deleted: true } }));
-      }
-      return { success: true };
-    } catch (liveErr) {
-      console.warn('Backend withdrawRequest failed, falling back to local storage:', liveErr);
-      return mockAttendanceService.withdrawRequest(id);
+    await apiClient.delete(`${BASE}/requests/${id}/`);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('osm_attendance_requests_updated', { detail: { id, deleted: true } }));
     }
+    return { success: true };
   },
 
   async getOverviewStats() {
@@ -1350,12 +1260,7 @@ const liveAttendanceService = {
         body.check_out = checkOutTime;
       }
     }
-    try {
-      return fromApiRecord(await apiClient.post(`${BASE}/records/`, body));
-    } catch (liveErr) {
-      console.warn('Backend markForStaff failed, falling back to local storage:', liveErr);
-      return mockAttendanceService.markForStaff({ user, date, action, punchTime, status, checkInTime, checkOutTime, notes });
-    }
+    return fromApiRecord(await apiClient.post(`${BASE}/records/`, body));
   },
 
   async correctAttendance(recordId, correction) {

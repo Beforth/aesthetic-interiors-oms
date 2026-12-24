@@ -47,7 +47,7 @@ export function DsrEditPhotoModal({
 
     setCompressing(true);
     try {
-      const processed = await compressImage(file, 1400, 0.85);
+      const processed = await compressImage(file);
       setPreviewUrl(processed.url);
       setFileName(processed.name);
       setFileSize(processed.size);

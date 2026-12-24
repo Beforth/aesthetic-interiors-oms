@@ -35,6 +35,7 @@ import ReportsPage from '../pages/ReportsPage';
 import ApprovalsPage from '../pages/ApprovalsPage';
 import EstimatesPage from '../pages/EstimatesPage';
 import NotificationsPage from '../pages/NotificationsPage';
+import { isDebug } from '../config/env';
 import ComponentsShowcasePage from '../pages/ComponentsShowcasePage';
 import PlaceholderPage from '../pages/PlaceholderPage';
 import WebsiteLeadsPage from '../pages/WebsiteLeadsPage';
@@ -392,8 +393,8 @@ function useShellChildren() {
           }
         />
 
-        {/* 13. Design System Showcase */}
-        <Route path="components" element={<ComponentsShowcasePage />} />
+        {/* 13. Design System Showcase: made of sample data, so only in debug mode */}
+        {isDebug() && <Route path="components" element={<ComponentsShowcasePage />} />}
     </>
   );
 }

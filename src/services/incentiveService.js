@@ -215,77 +215,27 @@ function toApiIncentive(data) {
   return body;
 }
 
+// Live mode shows and saves only what the server has: an empty list stays empty and a failed save is reported.
 const liveIncentiveService = {
-  async getIncentives() {
-    try {
-      const rows = await apiClient.get(INCENTIVES_URL);
-      return Array.isArray(rows) && rows.length > 0 ? rows : mockIncentiveService.getIncentives();
-    } catch {
-      return mockIncentiveService.getIncentives();
-    }
-  },
+  getIncentives: () => apiClient.get(INCENTIVES_URL),
+  getIncentiveById: (id) => apiClient.get(`${INCENTIVES_URL}${id}/`),
+  createIncentive: (data) => apiClient.post(INCENTIVES_URL, toApiIncentive(data)),
+  updateIncentive: (id, updates) => apiClient.patch(`${INCENTIVES_URL}${id}/`, toApiIncentive(updates)),
 
-  async getIncentiveById(id) {
-    try {
-      return await apiClient.get(`${INCENTIVES_URL}${id}/`);
-    } catch {
-      return mockIncentiveService.getIncentiveById(id);
-    }
-  },
+  updateIncentiveStatus: (id, status, details = {}) =>
+    apiClient.post(`${INCENTIVES_URL}${id}/status/`, { action: status, ...details }),
 
-  async createIncentive(data) {
-    try {
-      return await apiClient.post(INCENTIVES_URL, toApiIncentive(data));
-    } catch {
-      return mockIncentiveService.createIncentive(data);
-    }
-  },
+  approveIncentive: (id, approvedBy) =>
+    liveIncentiveService.updateIncentiveStatus(id, 'APPROVED', approvedBy ? { approvedBy } : {}),
 
-  async updateIncentive(id, updates) {
-    try {
-      return await apiClient.patch(`${INCENTIVES_URL}${id}/`, toApiIncentive(updates));
-    } catch {
-      return mockIncentiveService.updateIncentive(id, updates);
-    }
-  },
-
-  async updateIncentiveStatus(id, status, details = {}) {
-    try {
-      return await apiClient.post(`${INCENTIVES_URL}${id}/status/`, {
-        action: status,
-        ...details,
-      });
-    } catch {
-      return mockIncentiveService.updateIncentiveStatus(id, status, details);
-    }
-  },
-
-  async approveIncentive(id, approvedBy = 'Rohit Kumar (Owner)') {
-    return liveIncentiveService.updateIncentiveStatus(id, 'APPROVED', { approvedBy });
-  },
-
-  async markAsPaid(id, details = {}) {
-    return liveIncentiveService.updateIncentiveStatus(id, 'PAID', details);
-  },
+  markAsPaid: (id, details = {}) => liveIncentiveService.updateIncentiveStatus(id, 'PAID', details),
 
   async deleteIncentive(id) {
-    try {
-      await apiClient.delete(`${INCENTIVES_URL}${id}/`);
-      return true;
-    } catch {
-      return mockIncentiveService.deleteIncentive(id);
-    }
+    await apiClient.delete(`${INCENTIVES_URL}${id}/`);
+    return true;
   },
 
-  async getStats() {
-    try {
-      const summary = await apiClient.get(`${INCENTIVES_URL}summary/`);
-      if (summary && typeof summary === 'object') return summary;
-      return mockIncentiveService.getStats();
-    } catch {
-      return mockIncentiveService.getStats();
-    }
-  },
+  getStats: () => apiClient.get(`${INCENTIVES_URL}summary/`),
 };
 
 export const incentiveService = withBackend(mockIncentiveService, liveIncentiveService);

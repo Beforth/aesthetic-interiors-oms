@@ -98,70 +98,72 @@ export function readFileAsDataUrl(file) {
   });
 }
 
-/**
- * Compresses an image file with Canvas to keep client storage lean, returning base64 URL.
- * Non-image files are read as raw data URLs.
- */
-export function compressImage(file, maxWidth = 1280, quality = 0.8) {
+/** Longest side of a stored photo: sharp on a full screen and when zoomed, yet a fraction of a camera's file. */
+const PHOTO_SIDE = 1600;
+/** Drawings keep more pixels, so their small text and measurements stay readable. */
+export const DRAWING_SIDE = 2400;
+const PHOTO_QUALITY = 0.8;
+
+const toBlob = (canvas, type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+
+function loadImage(file) {
   return new Promise((resolve, reject) => {
-    if (!file.type || !file.type.startsWith('image/')) {
-      readFileAsDataUrl(file)
-        .then((url) =>
-          resolve({
-            name: file.name,
-            type: file.type || 'application/octet-stream',
-            size: file.size,
-            url,
-          })
-        )
-        .catch(reject);
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onerror = reject;
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onerror = () => {
-        resolve({
-          name: file.name,
-          type: file.type,
-          size: file.size,
-          url: e.target.result,
-        });
-      };
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > maxWidth || height > maxWidth) {
-          if (width > height) {
-            height = Math.round((height * maxWidth) / width);
-            width = maxWidth;
-          } else {
-            width = Math.round((width * maxWidth) / height);
-            height = maxWidth;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        const mimeType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        const dataUrl = canvas.toDataURL(mimeType, quality);
-
-        const base64Len = dataUrl.length - (dataUrl.indexOf(',') + 1);
-        const approxSize = Math.round((base64Len * 3) / 4);
-
-        resolve({
-          name: file.name,
-          type: mimeType,
-          size: approxSize,
-          url: dataUrl,
-        });
-      };
-      img.src = e.target.result;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
     };
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('not a readable picture'));
+    };
+    img.src = url;
   });
+}
+
+/**
+ * Makes a photo much smaller without a visible loss: at most `maxSide` pixels on the longest side, saved as WebP (or
+ * JPEG where the browser cannot write WebP, such as Safari). The original file comes back untouched when it is not a
+ * photo, is a GIF (it may be animated), cannot be read by this browser (HEIC on Chrome), or is already smaller.
+ * @returns {Promise<File>}
+ */
+export async function compressFile(file, maxSide = PHOTO_SIDE, quality = PHOTO_QUALITY) {
+  if (!file?.type?.startsWith('image/') || ['image/gif', 'image/svg+xml'].includes(file.type)) return file;
+  try {
+    const img = await loadImage(file);
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    let blob = await toBlob(canvas, 'image/webp', quality);
+    if (blob?.type !== 'image/webp') {
+      // JPEG has no transparency: put white behind the picture instead of black
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      blob = await toBlob(canvas, 'image/jpeg', quality);
+    }
+    if (!blob || blob.size >= file.size) return file;
+    // the server checks that the name's ending matches the content
+    const name = `${(file.name || 'photo').replace(/\.[^.]+$/, '')}${blob.type === 'image/webp' ? '.webp' : '.jpg'}`;
+    return new File([blob], name, { type: blob.type, lastModified: file.lastModified });
+  } catch {
+    return file;
+  }
+}
+
+/** `compressFile` as `{ name, type, size, url }`, where `url` is a base64 data URL. Other files are read as they are. */
+export async function compressImage(file, maxSide, quality) {
+  const small = await compressFile(file, maxSide, quality);
+  return {
+    name: small.name,
+    type: small.type || 'application/octet-stream',
+    size: small.size,
+    url: await readFileAsDataUrl(small),
+  };
 }

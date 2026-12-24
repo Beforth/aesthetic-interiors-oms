@@ -7,7 +7,13 @@ import { validateDateRange, validateRequired } from '../utils/validators';
 import { usePagination } from '../hooks/usePagination';
 import { apiClient } from '../services/apiClient';
 import { leaveService } from '../services/leaveService';
+import { isDebug } from '../config/env';
 import { mockLeaveBalances, mockLeaveApplications, mockPayslips } from '../data/leaves';
+
+// what the page shows when there is nothing yet: the sample rows only in debug mode, which has no server
+const NO_BALANCES = isDebug() ? mockLeaveBalances : { employeeName: '', totalAllotted: 0, used: 0, balance: 0, categories: [] };
+const NO_APPLICATIONS = isDebug() ? mockLeaveApplications : [];
+const NO_PAYSLIPS = isDebug() ? mockPayslips : [];
 
 import PageHeader from '../components/ui/PageHeader';
 import Tabs from '../components/ui/Tabs';
@@ -42,7 +48,7 @@ function normalizeApplication(row) {
 }
 
 function normalizeBalanceRows(rows) {
-  if (!Array.isArray(rows) || rows.length === 0) return mockLeaveBalances;
+  if (!Array.isArray(rows) || rows.length === 0) return NO_BALANCES;
 
   const byType = new Map();
   rows.forEach((row) => {
@@ -65,7 +71,7 @@ function normalizeBalanceRows(rows) {
 }
 
 function normalizePayslipRows(rows) {
-  if (!Array.isArray(rows) || rows.length === 0) return mockPayslips;
+  if (!Array.isArray(rows) || rows.length === 0) return NO_PAYSLIPS;
 
   return rows.map((row, index) => {
     const gross = Number(row.gross) || 0;
@@ -118,15 +124,14 @@ export function LeavePayslipsPage() {
   // Navigation tab
   const [activeTab, setActiveTab] = useState('applications'); // 'applications' | 'balances' | 'payslips'
 
-  // Data states. The mock rows remain visible when the backend is empty or unreachable.
-  const [applications, setApplications] = useState(() => mockLeaveApplications.map(normalizeApplication));
-  const [leaveBalances, setLeaveBalances] = useState(mockLeaveBalances);
-  const [payslips, setPayslips] = useState(mockPayslips);
+  const [applications, setApplications] = useState(() => NO_APPLICATIONS.map(normalizeApplication));
+  const [leaveBalances, setLeaveBalances] = useState(NO_BALANCES);
+  const [payslips, setPayslips] = useState(NO_PAYSLIPS);
   const [selectedPayslip, setSelectedPayslip] = useState(null);
 
   const applyApplications = useCallback((rows) => {
     const normalized = Array.isArray(rows) ? rows.map(normalizeApplication) : [];
-    setApplications(normalized.length > 0 ? normalized : mockLeaveApplications.map(normalizeApplication));
+    setApplications(normalized.length > 0 ? normalized : NO_APPLICATIONS.map(normalizeApplication));
   }, []);
 
   const reloadApplications = useCallback(() => {
@@ -138,7 +143,7 @@ export function LeavePayslipsPage() {
       const rows = await apiClient.get(LEAVE_BALANCE_URL);
       setLeaveBalances(normalizeBalanceRows(rows));
     } catch {
-      setLeaveBalances(mockLeaveBalances);
+      setLeaveBalances(NO_BALANCES);
     }
   }, []);
 
@@ -147,7 +152,7 @@ export function LeavePayslipsPage() {
       const rows = await apiClient.get(PAYMENT_SHEET_URL);
       setPayslips(normalizePayslipRows(rows));
     } catch {
-      setPayslips(mockPayslips);
+      setPayslips(NO_PAYSLIPS);
     }
   }, []);
 
@@ -288,8 +293,8 @@ export function LeavePayslipsPage() {
 
     try {
       await leaveService.applyLeave({
-        employeeId: currentUser?.id || 'u1',
-        employeeName: currentUser?.name || 'Rohit Kumar',
+        employeeId: currentUser?.id,
+        employeeName: currentUser?.name,
         department: currentUser?.role || 'Staff',
         leaveType: applyForm.leaveType,
         startDate: applyForm.startDate,

@@ -5,7 +5,6 @@ import {
   PERMISSIONS_KEY,
   REMEMBER_EMAIL_KEY,
   clearAuthSession,
-  isNetworkOrServerError,
 } from './apiClient';
 import { isDebug } from '../config/env';
 import { mockUsers } from '../data/users';
@@ -38,7 +37,7 @@ export const authService = {
    * - When DEBUG is ON (in .env: DEBUG=true or VITE_DEBUG=true):
    *     Runs standalone without API using mock users & local storage.
    * - When DEBUG is OFF (in .env: DEBUG=false or VITE_DEBUG=false):
-   *     Strictly requires the backend API (POST /api/v1/accounts/login/) with graceful offline fallback.
+   *     Strictly requires the backend API (POST /api/v1/accounts/login/).
    */
   async login(usernameOrEmail, password, rememberMe = false) {
     const identifier = (usernameOrEmail || '').trim();
@@ -114,29 +113,21 @@ export const authService = {
       return authenticateMockUser();
     }
 
-    // 2. REAL API MODE with fallback on network/server offline error
-    try {
-      const { access, refresh, user } = await apiClient.post('/accounts/login/', {
-        username: identifier,
-        password,
-      });
+    // 2. REAL API MODE: only the server decides who may sign in
+    const { access, refresh, user } = await apiClient.post('/accounts/login/', {
+      username: identifier,
+      password,
+    });
 
-      apiClient.setToken(access);
-      apiClient.setRefreshToken(refresh);
+    apiClient.setToken(access);
+    apiClient.setRefreshToken(refresh);
 
-      const permissions = await apiClient.get('/accounts/permissions/');
+    const permissions = await apiClient.get('/accounts/permissions/');
 
-      localStorage.setItem(USER_KEY, JSON.stringify(user));
-      localStorage.setItem(PERMISSIONS_KEY, JSON.stringify(permissions));
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    localStorage.setItem(PERMISSIONS_KEY, JSON.stringify(permissions));
 
-      return { user, token: access, permissions };
-    } catch (err) {
-      if (isNetworkOrServerError(err)) {
-        // Fallback to local mock users for standalone frontend / offline demo mode
-        return authenticateMockUser();
-      }
-      throw err;
-    }
+    return { user, token: access, permissions };
   },
 
   async logout() {

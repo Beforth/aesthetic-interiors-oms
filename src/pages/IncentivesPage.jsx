@@ -3,7 +3,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { incentiveService } from '../services/incentiveService';
 import { INCENTIVE_CATEGORIES } from '../data/incentives';
-import { mockProjects } from '../data/projects';
 import { mockUsers } from '../data/users';
 import { isDebug } from '../config/env';
 import { userService } from '../services/userService';
@@ -577,10 +576,8 @@ export function IncentivesPage() {
         return incentiveService.createIncentive({
           recipientId: String(selectedUserObj.id),
           recipientName: formEmployee,
-          recipientRole: selectedUserObj?.role || 'Artisan',
-          trade: selectedUserObj?.department || 'Carpentry',
-          projectId: 'P1',
-          projectName: 'Indiranagar 4BHK Luxury Villa',
+          recipientRole: selectedUserObj.role || '',
+          trade: selectedUserObj.department || '',
           category: pay.category || 'Special Achievement',
           title: pay.title || 'Incentive Award',
           description: formDescription || '',

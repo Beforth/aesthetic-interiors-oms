@@ -375,11 +375,11 @@ export function AttendancePage({ defaultTab }) {
   const [viewTargetRecord, setViewTargetRecord] = useState(null);
   const [punchLoading, setPunchLoading] = useState(false);
   const [overviewStats, setOverviewStats] = useState({
-    totalEmployees: 5000,
-    checkedIn: 4500,
-    notCheckedIn: 500,
-    onLeave: 456,
-    checkedOut: 250,
+    totalEmployees: 0,
+    checkedIn: 0,
+    notCheckedIn: 0,
+    onLeave: 0,
+    checkedOut: 0,
   });
 
   const staffOptions = useMemo(() => {
@@ -664,7 +664,7 @@ export function AttendancePage({ defaultTab }) {
         setAllUsers(users);
       }
       const initialRecords = [...(records || []), ...(recent || [])];
-      const sanitizedInitial = (initialRecords.length > 0 ? initialRecords : mockTodayAttendance).map((r) => ({
+      const sanitizedInitial = (initialRecords.length > 0 || !isDebug() ? initialRecords : mockTodayAttendance).map((r) => ({
         ...r,
         // the place the person actually checked in at (an office or a project site); empty when they have not
         site: cleanLocationName(r.site || ''),
@@ -683,7 +683,7 @@ export function AttendancePage({ defaultTab }) {
       if (stats) setOverviewStats(stats);
     } catch (err) {
       console.warn('Attendance loadData warning:', err);
-      setAttendanceList(mockTodayAttendance);
+      setAttendanceList(isDebug() ? mockTodayAttendance : []);
     } finally {
       setLoading(false);
     }
@@ -966,7 +966,7 @@ export function AttendancePage({ defaultTab }) {
 
       const action = forcedAction || (isCheckedIn ? 'check-out' : 'check-in');
       const updated = await attendanceService.punchAttendance({
-        user: currentUser || { id: 'u1', name: 'Rohit Kumar', role: 'Owner' },
+        user: currentUser,
         coordinates: coords,
         action,
       });

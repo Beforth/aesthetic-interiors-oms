@@ -17,11 +17,11 @@ const { ADMIN: A, MANAGER: M, SUPERVISOR: S, EMPLOYEE: W, CLIENT: C } = ROLES;
  * Canonical System Roles for UI & Matrix Display
  */
 export const SYSTEM_ROLES = [
-  { id: ROLES.ADMIN, label: 'Owner (Rohit Kumar)', hint: 'Always full access - Head of the office' },
-  { id: ROLES.MANAGER, label: 'Manager (Neha Kulkarni)', hint: 'Office staff running projects & finances' },
-  { id: ROLES.SUPERVISOR, label: 'Site Supervisor (Vikram Jadhav)', hint: 'Site trade oversight & daily reporting' },
-  { id: ROLES.EMPLOYEE, label: 'Employee (Suresh Gaikwad)', hint: 'On-site trade labour, tasks & attendance' },
-  { id: ROLES.CLIENT, label: 'Client (Amit Joshi)', hint: 'Homeowner - Read-only project view' },
+  { id: ROLES.ADMIN, label: 'Owner', hint: 'Always full access - Head of the office' },
+  { id: ROLES.MANAGER, label: 'Manager', hint: 'Office staff running projects & finances' },
+  { id: ROLES.SUPERVISOR, label: 'Site Supervisor', hint: 'Site trade oversight & daily reporting' },
+  { id: ROLES.EMPLOYEE, label: 'Employee', hint: 'On-site trade labour, tasks & attendance' },
+  { id: ROLES.CLIENT, label: 'Client', hint: 'Homeowner - Read-only project view' },
 ];
 
 /**

@@ -58,7 +58,7 @@ export function AddExpenseView({ employeeOptions, projectOptions = [], onBack, o
   const attachReceipt = async (index, files) => {
     if (!files || files.length === 0) return;
     try {
-      const processed = await compressImage(files[0], 1200, 0.85);
+      const processed = await compressImage(files[0]);
       setPayments((prev) => {
         const next = [...prev];
         next[index] = { ...next[index], receiptName: processed.name, receiptUrl: processed.url };

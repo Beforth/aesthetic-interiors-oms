@@ -63,7 +63,7 @@ function WastageForm({ isOpen, onClose, onSaved }) {
     if (!files?.length) return;
     try {
       // a data URL of at most 1.5 MB is accepted, so a photo straight from the phone's camera is made smaller first
-      let photo = await compressImage(files[0], 1200, 0.8);
+      let photo = await compressImage(files[0]);
       if (photo.url.length > 1_400_000) photo = await compressImage(files[0], 800, 0.6);
       if (!/^data:image\/(jpeg|png|webp);/.test(photo.url)) throw new Error('not a picture');
       set({ photo: photo.url, photoName: photo.name });

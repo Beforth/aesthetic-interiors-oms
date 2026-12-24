@@ -86,55 +86,17 @@ const mockLeadService = {
   },
 };
 
+// Live mode shows and saves only what the server has: an empty list stays empty and a failed save is reported.
 const liveLeadService = {
-  async getAllLeads() {
-    try {
-      const rows = await apiClient.get(LEADS_URL);
-      return Array.isArray(rows) && rows.length > 0 ? rows : mockLeadService.getAllLeads();
-    } catch {
-      return mockLeadService.getAllLeads();
-    }
-  },
-
-  async getLeadById(id) {
-    try {
-      return await apiClient.get(`${LEADS_URL}${id}/`);
-    } catch {
-      return mockLeadService.getLeadById(id);
-    }
-  },
-
-  async createLead(data) {
-    try {
-      return await apiClient.post(LEADS_URL, toApiLead(data));
-    } catch {
-      return mockLeadService.createLead(data);
-    }
-  },
-
-  async updateLead(id, patch) {
-    try {
-      return await apiClient.patch(`${LEADS_URL}${id}/`, toApiLead(patch));
-    } catch {
-      return mockLeadService.updateLead(id, patch);
-    }
-  },
-
-  async updateLeadStatus(id, newStatus) {
-    try {
-      return await apiClient.post(`${LEADS_URL}${id}/status/`, { status: newStatus });
-    } catch {
-      return mockLeadService.updateLeadStatus(id, newStatus);
-    }
-  },
+  getAllLeads: () => apiClient.get(LEADS_URL),
+  getLeadById: (id) => apiClient.get(`${LEADS_URL}${id}/`),
+  createLead: (data) => apiClient.post(LEADS_URL, toApiLead(data)),
+  updateLead: (id, patch) => apiClient.patch(`${LEADS_URL}${id}/`, toApiLead(patch)),
+  updateLeadStatus: (id, newStatus) => apiClient.post(`${LEADS_URL}${id}/status/`, { status: newStatus }),
 
   async deleteLead(id) {
-    try {
-      await apiClient.delete(`${LEADS_URL}${id}/`);
-      return true;
-    } catch {
-      return mockLeadService.deleteLead(id);
-    }
+    await apiClient.delete(`${LEADS_URL}${id}/`);
+    return true;
   },
 };
 

@@ -4,6 +4,7 @@ import Button from './Button';
 import Icon from './Icon';
 import Alert from './Alert';
 import Table from './Table';
+import { isDebug } from '../../config/env';
 
 /**
  * Dialog for importing data from spreadsheets (CSV / Excel).
@@ -81,6 +82,13 @@ export function FileImportDialog({
     setResult(null);
   };
 
+  /** Nothing is imported from a file that could not be read, including rows left from an earlier file. */
+  const rejectFile = (message) => {
+    setError(message);
+    setAllRows([]);
+    setPreviewRows([]);
+  };
+
   const handleFileUpload = (e) => {
     const uploadedFile = e.target.files[0];
     if (!uploadedFile) return;
@@ -100,7 +108,7 @@ export function FileImportDialog({
           .filter(Boolean);
 
         if (lines.length < 2) {
-          setError('The uploaded spreadsheet appears empty or missing data rows.');
+          rejectFile('The uploaded spreadsheet appears empty or missing data rows.');
           return;
         }
 
@@ -116,27 +124,23 @@ export function FileImportDialog({
           if (rowObj.name) {
             rows.push({
               name: rowObj.name,
-              phone: rowObj.phone || '+91 98000 00000',
-              email: rowObj.email || `${rowObj.name.toLowerCase().replace(/\s+/g, '')}@client.demo`,
-              address: rowObj.address || 'Bengaluru, Karnataka',
+              phone: rowObj.phone || '',
+              email: rowObj.email || '',
+              address: rowObj.address || '',
               type: rowObj.type?.toLowerCase() === 'old' ? 'old' : 'new',
-              notes: rowObj.notes || 'Imported via CSV',
+              notes: rowObj.notes || '',
             });
           }
         }
 
         if (rows.length === 0) {
-          // If CSV columns didn't match standard, use sample rows
-          setAllRows(defaultSampleData);
-          setPreviewRows(defaultSampleData.slice(0, 5));
+          rejectFile('No rows found. Save the sheet as CSV with a "Name" column in the first line.');
         } else {
           setAllRows(rows);
           setPreviewRows(rows.slice(0, 5));
         }
       } catch (err) {
-        setError('Failed to parse file. Using standard template format.');
-        setAllRows(defaultSampleData);
-        setPreviewRows(defaultSampleData.slice(0, 5));
+        rejectFile('This file could not be read. Save the sheet as CSV and try again.');
       }
     };
     reader.readAsText(uploadedFile);
@@ -264,14 +268,16 @@ export function FileImportDialog({
                   </span>
                 </label>
 
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleLoadSample}
-                  leadingIcon="sparkles"
-                >
-                  Load Sample CSV
-                </Button>
+                {isDebug() && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleLoadSample}
+                    leadingIcon="sparkles"
+                  >
+                    Load Sample CSV
+                  </Button>
+                )}
               </div>
             </div>
 
