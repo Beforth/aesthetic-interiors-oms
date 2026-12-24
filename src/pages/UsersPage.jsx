@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatDate } from '../utils/formatters';
 import { validatePhone, sanitizePhone, validateEmail, validateRequired, validatePassword } from '../utils/validators';
+import { joinName, namesOf, usernameFromEmail, validateUsername } from '../utils/userNames';
 import { usePagination } from '../hooks/usePagination';
 import { useRememberedState } from '../hooks/useRememberedState';
 
@@ -108,8 +109,12 @@ export function UsersPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [formData, setFormData] = useState({
-    name: '',
+    firstName: '',
+    middleName: '',
+    lastName: '',
     email: '',
+    username: '',
+    usernameTyped: false, // true once somebody typed their own, so the email no longer fills it
     phone: '',
     birthday: '',
     joinedOn: '',
@@ -252,6 +257,7 @@ export function UsersPage() {
         searchTerm === '' ||
         u.name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
+        (u.username || '').toLowerCase().includes(q) ||
         (u.phone && u.phone.includes(q)) ||
         (u.notes && u.notes.toLowerCase().includes(q));
 
@@ -282,8 +288,12 @@ export function UsersPage() {
     setEditingUser(null);
     loadSalary(null);
     setFormData({
-      name: '',
+      firstName: '',
+      middleName: '',
+      lastName: '',
       email: '',
+      username: '',
+      usernameTyped: false,
       phone: '',
       birthday: '',
       joinedOn: '',
@@ -305,8 +315,10 @@ export function UsersPage() {
   const handleOpenEdit = (user) => {
     setEditingUser(user);
     setFormData({
-      name: user.name,
+      ...namesOf(user),
       email: user.email,
+      username: user.username || usernameFromEmail(user.email),
+      usernameTyped: true, // a saved username never changes by itself
       phone: user.phone || '',
       birthday: user.birthday || user.birthdate || '',
       joinedOn: user.joinedOn || '',
@@ -362,11 +374,16 @@ export function UsersPage() {
 
   const validateUserForm = () => {
     const errors = {};
-    const nameErr = validateRequired(formData.name, 'Full name', 2);
-    if (nameErr) errors.name = nameErr;
+    const firstErr = validateRequired(formData.firstName, 'First name');
+    if (firstErr) errors.firstName = firstErr;
+    const lastErr = validateRequired(formData.lastName, 'Last name');
+    if (lastErr) errors.lastName = lastErr;
 
     const emailErr = validateEmail(formData.email, { required: true, fieldLabel: 'Email address' });
     if (emailErr) errors.email = emailErr;
+
+    const usernameErr = validateUsername(formData.username);
+    if (usernameErr) errors.username = usernameErr;
 
     const phoneErr = validatePhone(formData.phone, { required: true, fieldLabel: 'Phone number' });
     if (phoneErr) errors.phone = phoneErr;
@@ -415,13 +432,13 @@ export function UsersPage() {
             return;
           }
         }
-        toast.success(`User ${formData.name} updated successfully`);
+        toast.success(`User ${joinName(formData)} updated successfully`);
       } else {
         const created = await userService.createUser({ ...formData, ...shiftFields() });
         if (salaryChanged) {
           await saveSalary(created.id).catch(() => toast.error('User created, but the salary was not saved. Edit the user to set it.'));
         }
-        toast.success(`User ${formData.name} created successfully`);
+        toast.success(`User ${joinName(formData)} created successfully`);
       }
       clearDraft(draftKey);
       setIsModalOpen(false);
@@ -591,6 +608,7 @@ export function UsersPage() {
       render: (u) => (
         <div className="text-xs">
           <div className="text-text-main font-mono">{u.email}</div>
+          {u.username && <div className="text-text-muted mt-0.5">Username: {u.username}</div>}
           <div className="text-text-muted mt-0.5">{u.phone}</div>
         </div>
       ),
@@ -900,6 +918,10 @@ export function UsersPage() {
                 <span className="font-mono text-text-main font-semibold mt-0.5 block">{viewingUser.email}</span>
               </div>
               <div className="p-3 bg-surface rounded-lg border border-border">
+                <span className="text-text-muted block font-medium">Username</span>
+                <span className="font-mono text-text-main font-semibold mt-0.5 block">{viewingUser.username || '—'}</span>
+              </div>
+              <div className="p-3 bg-surface rounded-lg border border-border">
                 <span className="text-text-muted block font-medium">Phone Number</span>
                 <span className="text-text-main font-semibold mt-0.5 block">{viewingUser.phone}</span>
               </div>
@@ -935,13 +957,13 @@ export function UsersPage() {
         loading={deleteUserLoading}
       />
 
-      {/* Add / Edit User Modal */}
-      <Modal
+      {/* Add / edit user: a wide panel from the right */}
+      <Drawer
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={editingUser ? `Edit User: ${editingUser.name}` : 'Add New User'}
         subtitle="Profile, role and sign-in details"
-        size="lg"
+        size="wide"
         footer={
           <>
             <Button variant="outline" size="sm" onClick={() => setIsModalOpen(false)}>
@@ -959,33 +981,28 @@ export function UsersPage() {
             data={formData}
             onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
           />
-          <Input
-            label="Full Name"
-            required
-            leadingIcon="user"
-            value={formData.name}
-            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            error={formErrors.name}
-          />
-
-          <Input
-            label="Email Address"
-            required
-            leadingIcon="mail"
-            type="email"
-            value={formData.email}
-            onChange={(e) => {
-              const val = e.target.value;
-              setFormData({ ...formData, email: val });
-              if (formErrors.email) {
-                setFormErrors((prev) => ({
-                  ...prev,
-                  email: validateEmail(val, { required: true, fieldLabel: 'Email address' }),
-                }));
-              }
-            }}
-            error={formErrors.email}
-          />
+          <h4 className="text-sm font-semibold text-foreground sm:col-span-2">Personal details</h4>
+          <div className="grid grid-cols-1 gap-4 sm:col-span-2 sm:grid-cols-3">
+            {[
+              ['firstName', 'First Name', true],
+              ['middleName', 'Middle Name', false],
+              ['lastName', 'Last Name', true],
+            ].map(([field, label, required]) => (
+              <Input
+                key={field}
+                label={label}
+                required={required}
+                leadingIcon="user"
+                maxLength={150}
+                value={formData[field]}
+                onChange={(e) => {
+                  setFormData({ ...formData, [field]: e.target.value });
+                  if (formErrors[field]) setFormErrors((prev) => ({ ...prev, [field]: undefined }));
+                }}
+                error={formErrors[field]}
+              />
+            ))}
+          </div>
 
           <Input
             label="Phone Number"
@@ -1021,16 +1038,73 @@ export function UsersPage() {
             error={formErrors.birthday}
           />
 
+          <h4 className="mt-2 border-t border-border pt-5 text-sm font-semibold text-foreground sm:col-span-2">Sign-in</h4>
           <Input
-            label="Joining date"
-            leadingIcon="calendar"
-            type="date"
-            value={formData.joinedOn}
-            onChange={(e) => setFormData({ ...formData, joinedOn: e.target.value })}
-            placeholder=" "
-            helperText="Salary is paid from this day. Left empty, it is today."
+            label="Email Address"
+            required
+            leadingIcon="mail"
+            type="email"
+            value={formData.email}
+            onChange={(e) => {
+              const val = e.target.value;
+              setFormData({ ...formData, email: val, username: formData.usernameTyped ? formData.username : usernameFromEmail(val) });
+              if (!formData.usernameTyped) setFormErrors((prev) => ({ ...prev, username: undefined }));
+              if (formErrors.email) {
+                setFormErrors((prev) => ({
+                  ...prev,
+                  email: validateEmail(val, { required: true, fieldLabel: 'Email address' }),
+                }));
+              }
+            }}
+            error={formErrors.email}
           />
 
+          <Input
+            label="Username"
+            required
+            leadingIcon="user"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={150}
+            value={formData.username}
+            onChange={(e) => {
+              const username = e.target.value.trim();
+              setFormData({ ...formData, username, usernameTyped: Boolean(editingUser || username) });
+              if (formErrors.username) setFormErrors((prev) => ({ ...prev, username: undefined }));
+            }}
+            helperText={editingUser ? undefined : 'Filled from the email; you can change it.'}
+            error={formErrors.username}
+          />
+
+          <div className="sm:col-span-2">
+          {editingUser ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-foreground">Password</p>
+                <p className="text-xs text-muted-foreground">Forgot it? Set a new one for {editingUser.name}.</p>
+              </div>
+              <Button type="button" variant="outline" size="sm" leadingIcon="lock" onClick={() => setResetTarget(editingUser)}>
+                Reset password
+              </Button>
+            </div>
+          ) : (
+            <Input
+              label="Password"
+              required
+              leadingIcon="lock"
+              type="password"
+              autoComplete="new-password"
+              value={formData.password}
+              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+              placeholder="Enter password (min 8 characters)"
+              helperText="At least 8 characters; not too common and not only numbers"
+              error={formErrors.password}
+            />
+          )}
+          </div>
+
+          <h4 className="mt-2 border-t border-border pt-5 text-sm font-semibold text-foreground sm:col-span-2">Work</h4>
           <Select
             label="Assigned System Role"
             leadingIcon="shield"
@@ -1068,6 +1142,16 @@ export function UsersPage() {
             onChange={(e) => setFormData({ ...formData, title: e.target.value })}
           />
 
+          <Input
+            label="Joining date"
+            leadingIcon="calendar"
+            type="date"
+            value={formData.joinedOn}
+            onChange={(e) => setFormData({ ...formData, joinedOn: e.target.value })}
+            placeholder=" "
+            helperText="Salary is paid from this day."
+          />
+
           {salaryShown && (
             <SalaryFields
               value={salary}
@@ -1082,7 +1166,7 @@ export function UsersPage() {
             />
           )}
 
-          <div>
+          <div className="sm:col-span-2">
           <Input
             label="Internal Notes"
             leadingIcon="file-text"
@@ -1090,35 +1174,8 @@ export function UsersPage() {
             onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
           />
           </div>
-
-          <div className="sm:col-span-2">
-          {editingUser ? (
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">Password</p>
-                <p className="text-xs text-muted-foreground">Forgot it? Set a new one for {editingUser.name}.</p>
-              </div>
-              <Button type="button" variant="outline" size="sm" leadingIcon="lock" onClick={() => setResetTarget(editingUser)}>
-                Reset password
-              </Button>
-            </div>
-          ) : (
-            <Input
-              label="Password"
-              required
-              leadingIcon="lock"
-              type="password"
-              autoComplete="new-password"
-              value={formData.password}
-              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              placeholder="Enter password (min 8 characters)"
-              helperText="At least 8 characters; not too common and not only numbers"
-              error={formErrors.password}
-            />
-          )}
-          </div>
         </form>
-      </Modal>
+      </Drawer>
 
       {/* Reset a staff member's password (the admin confirms with their own password) */}
       <ResetPasswordModal isOpen={Boolean(resetTarget)} onClose={() => setResetTarget(null)} user={resetTarget} />

@@ -44,7 +44,7 @@ export function LoginPage() {
     const errors = {};
     const identifier = usernameOrEmail.trim();
     if (!identifier) {
-      errors.usernameOrEmail = 'Please enter your full name or email';
+      errors.usernameOrEmail = 'Please enter your email or username';
     } else if (identifier.includes('@')) {
       const emailErr = validateEmail(identifier);
       if (emailErr) {
@@ -181,7 +181,7 @@ export function LoginPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4" noValidate>
               <Input
-                label="Full Name or Email"
+                label="Email or Username"
                 required
                 leadingIcon="user"
                 autoComplete="username"
@@ -192,7 +192,7 @@ export function LoginPage() {
                     setValidationErrors((prev) => ({ ...prev, usernameOrEmail: '' }));
                   }
                 }}
-                placeholder="Enter your full name or email"
+                placeholder="Enter your email or username"
                 disabled={loading}
                 error={validationErrors.usernameOrEmail}
                 className="h-10"
