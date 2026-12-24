@@ -23,7 +23,6 @@ const leaveLabel = 'block text-[11px] font-semibold text-muted-foreground';
 import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
 
 const BASE = '/leave';
-const FALLBACK_TYPES = ['Privileged Leave', 'Casual Leave', 'Medical Leave'];
 const isoDay = (offset = 0) => {
   const d = new Date();
   d.setDate(d.getDate() + offset);
@@ -73,13 +72,14 @@ export function EmployeeLeavePage() {
   const me = String(currentUser?.id ?? '');
 
   const [requests, setRequests] = useState([]);
-  const [types, setTypes] = useState(FALLBACK_TYPES);
+  const [types, setTypes] = useState([]); // the leave types set up by the admin
+  const [typesNote, setTypesNote] = useState('Loading…'); // shown while there is nothing to choose
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [hidden, setHidden] = useState(() => readHidden(me));
 
   const [isOpen, setIsOpen] = useState(false);
-  const [form, setForm] = useState({ leaveType: FALLBACK_TYPES[0], startDate: '', endDate: '', reason: '' });
+  const [form, setForm] = useState({ leaveType: '', startDate: '', endDate: '', reason: '' });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [viewing, setViewing] = useState(null);
@@ -87,15 +87,20 @@ export function EmployeeLeavePage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [preview, setPreview] = useState(null); // what the chosen dates would count
 
+  // a restored draft can hold a type that no longer exists
+  const leaveType = types.includes(form.leaveType) ? form.leaveType : types[0] || '';
+
   const load = useCallback(async () => {
     try {
       const [rows, typeList] = await Promise.all([
         apiClient.getAll(`${BASE}/requests/`), // the server only returns the signed-in person's own requests
-        apiClient.get(`${BASE}/types/`).catch(() => FALLBACK_TYPES),
+        apiClient.get(`${BASE}/types/`),
       ]);
       setRequests(rows);
-      if (Array.isArray(typeList) && typeList.length) setTypes(typeList);
+      setTypes(Array.isArray(typeList) ? typeList : []);
+      setTypesNote('No leave types added yet');
     } catch (err) {
+      setTypesNote('Could not load, reopen this page');
       toast.error(err.message || 'Could not load your leave requests');
     } finally {
       setLoading(false);
@@ -191,7 +196,7 @@ export function EmployeeLeavePage() {
 
 
   const openForm = () => {
-    setForm({ leaveType: types[0] || FALLBACK_TYPES[0], startDate: isoDay(0), endDate: '', reason: '' });
+    setForm({ leaveType: types[0] || '', startDate: isoDay(0), endDate: '', reason: '' });
     setErrors({});
     setIsOpen(true);
   };
@@ -200,6 +205,7 @@ export function EmployeeLeavePage() {
   const submit = async (e) => {
     e.preventDefault();
     const found = {};
+    if (!leaveType) found.leaveType = `Choose a leave type (${typesNote.toLowerCase()})`;
     if (!form.startDate) found.startDate = 'Choose the first day of leave';
     if (!form.endDate) found.endDate = 'Choose the last day of leave';
     else if (form.startDate && form.endDate < form.startDate) found.endDate = 'The last day cannot be before the first day';
@@ -211,7 +217,7 @@ export function EmployeeLeavePage() {
     setSaving(true);
     try {
       await apiClient.post(`${BASE}/requests/`, {
-        leaveType: form.leaveType,
+        leaveType,
         startDate: form.startDate,
         endDate: form.endDate,
         reason: form.reason.trim(),
@@ -383,7 +389,8 @@ export function EmployeeLeavePage() {
 
           <div className="space-y-1.5">
             <label className={leaveLabel}>Leave type</label>
-            <SelectField value={form.leaveType} onChange={(e) => setForm({ ...form, leaveType: e.target.value })} className="w-full">
+            <SelectField value={leaveType} onChange={(e) => setForm({ ...form, leaveType: e.target.value })} className="w-full">
+              {types.length === 0 && <option value="">{typesNote}</option>}
               {types.map((t) => (
                 <option key={t} value={t}>
                   {t}
@@ -440,7 +447,7 @@ export function EmployeeLeavePage() {
                         {preview.paidDays !== undefined && (
                           <span className="text-muted-foreground">
                             {' · '}
-                            {splitText(preview.days, form.leaveType === 'Leave Without Pay' ? 0 : preview.paidDays)}
+                            {splitText(preview.days, leaveType === 'Leave Without Pay' ? 0 : preview.paidDays)}
                           </span>
                         )}
                       </>

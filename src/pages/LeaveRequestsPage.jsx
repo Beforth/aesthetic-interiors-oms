@@ -105,13 +105,22 @@ export function LeaveRequestsPage() {
   const [applyForm, setApplyForm] = useState(emptyApplication);
   // the leave types set up by the admin
   const [leaveTypes, setLeaveTypes] = useState(isDebug() ? DEBUG_LEAVE_TYPES : []);
+  const [typesNote, setTypesNote] = useState(isDebug() ? '' : 'Loading…'); // shown while there is nothing to choose
   useEffect(() => {
     if (isDebug()) return undefined;
     let alive = true;
     apiClient
       .get('/leave/types/')
-      .then((rows) => alive && setLeaveTypes(Array.isArray(rows) ? rows : []))
-      .catch(() => alive && toast.error('Could not load the leave types'));
+      .then((rows) => {
+        if (!alive) return;
+        setLeaveTypes(Array.isArray(rows) ? rows : []);
+        setTypesNote('No leave types added yet');
+      })
+      .catch(() => {
+        if (!alive) return;
+        setTypesNote('Could not load, reopen this page');
+        toast.error('Could not load the leave types');
+      });
     return () => {
       alive = false;
     };
@@ -726,6 +735,7 @@ export function LeaveRequestsPage() {
                 onChange={(e) => setApplyForm({ ...applyForm, leaveType: e.target.value })}
                 className="w-full"
               >
+                {leaveTypes.length === 0 && <option value="">{typesNote}</option>}
                 {leaveTypes.map((type) => (
                   <option key={type} value={type}>{type}</option>
                 ))}
