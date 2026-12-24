@@ -957,13 +957,13 @@ export function UsersPage() {
         loading={deleteUserLoading}
       />
 
-      {/* Add / Edit User Modal */}
-      <Modal
+      {/* Add / edit user: a half-width panel from the right */}
+      <Drawer
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={editingUser ? `Edit User: ${editingUser.name}` : 'Add New User'}
         subtitle="Profile, role and sign-in details"
-        size="lg"
+        size="half"
         footer={
           <>
             <Button variant="outline" size="sm" onClick={() => setIsModalOpen(false)}>
@@ -981,6 +981,7 @@ export function UsersPage() {
             data={formData}
             onRestore={(saved) => setFormData((prev) => ({ ...prev, ...saved }))}
           />
+          <h4 className="text-sm font-semibold text-foreground sm:col-span-2">Personal details</h4>
           <div className="grid grid-cols-1 gap-4 sm:col-span-2 sm:grid-cols-3">
             {[
               ['firstName', 'First Name', true],
@@ -1003,6 +1004,41 @@ export function UsersPage() {
             ))}
           </div>
 
+          <Input
+            label="Phone Number"
+            required
+            leadingIcon="phone"
+            type="tel"
+            maxLength={10}
+            value={formData.phone}
+            onChange={(e) => {
+              const clean = sanitizePhone(e.target.value);
+              setFormData({ ...formData, phone: clean });
+              if (formErrors.phone) {
+                setFormErrors((prev) => ({
+                  ...prev,
+                  phone: validatePhone(clean, { required: true, fieldLabel: 'Phone number' }),
+                }));
+              }
+            }}
+            error={formErrors.phone}
+          />
+
+          <Input
+            label="Birthdate"
+            required
+            leadingIcon="cake"
+            type="date"
+            value={formData.birthday}
+            onChange={(e) => {
+              setFormData({ ...formData, birthday: e.target.value });
+              if (formErrors.birthday) setFormErrors((prev) => ({ ...prev, birthday: undefined }));
+            }}
+            placeholder=" "
+            error={formErrors.birthday}
+          />
+
+          <h4 className="mt-2 border-t border-border pt-5 text-sm font-semibold text-foreground sm:col-span-2">Sign-in</h4>
           <Input
             label="Email Address"
             required
@@ -1041,50 +1077,34 @@ export function UsersPage() {
             error={formErrors.username}
           />
 
-          <Input
-            label="Phone Number"
-            required
-            leadingIcon="phone"
-            type="tel"
-            maxLength={10}
-            value={formData.phone}
-            onChange={(e) => {
-              const clean = sanitizePhone(e.target.value);
-              setFormData({ ...formData, phone: clean });
-              if (formErrors.phone) {
-                setFormErrors((prev) => ({
-                  ...prev,
-                  phone: validatePhone(clean, { required: true, fieldLabel: 'Phone number' }),
-                }));
-              }
-            }}
-            error={formErrors.phone}
-          />
+          <div className="sm:col-span-2">
+          {editingUser ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-foreground">Password</p>
+                <p className="text-xs text-muted-foreground">Forgot it? Set a new one for {editingUser.name}.</p>
+              </div>
+              <Button type="button" variant="outline" size="sm" leadingIcon="lock" onClick={() => setResetTarget(editingUser)}>
+                Reset password
+              </Button>
+            </div>
+          ) : (
+            <Input
+              label="Password"
+              required
+              leadingIcon="lock"
+              type="password"
+              autoComplete="new-password"
+              value={formData.password}
+              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+              placeholder="Enter password (min 8 characters)"
+              helperText="At least 8 characters; not too common and not only numbers"
+              error={formErrors.password}
+            />
+          )}
+          </div>
 
-          <Input
-            label="Birthdate"
-            required
-            leadingIcon="cake"
-            type="date"
-            value={formData.birthday}
-            onChange={(e) => {
-              setFormData({ ...formData, birthday: e.target.value });
-              if (formErrors.birthday) setFormErrors((prev) => ({ ...prev, birthday: undefined }));
-            }}
-            placeholder=" "
-            error={formErrors.birthday}
-          />
-
-          <Input
-            label="Joining date"
-            leadingIcon="calendar"
-            type="date"
-            value={formData.joinedOn}
-            onChange={(e) => setFormData({ ...formData, joinedOn: e.target.value })}
-            placeholder=" "
-            helperText="Salary is paid from this day."
-          />
-
+          <h4 className="mt-2 border-t border-border pt-5 text-sm font-semibold text-foreground sm:col-span-2">Work</h4>
           <Select
             label="Assigned System Role"
             leadingIcon="shield"
@@ -1122,6 +1142,16 @@ export function UsersPage() {
             onChange={(e) => setFormData({ ...formData, title: e.target.value })}
           />
 
+          <Input
+            label="Joining date"
+            leadingIcon="calendar"
+            type="date"
+            value={formData.joinedOn}
+            onChange={(e) => setFormData({ ...formData, joinedOn: e.target.value })}
+            placeholder=" "
+            helperText="Salary is paid from this day."
+          />
+
           {salaryShown && (
             <SalaryFields
               value={salary}
@@ -1136,7 +1166,7 @@ export function UsersPage() {
             />
           )}
 
-          <div>
+          <div className="sm:col-span-2">
           <Input
             label="Internal Notes"
             leadingIcon="file-text"
@@ -1144,35 +1174,8 @@ export function UsersPage() {
             onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
           />
           </div>
-
-          <div className="sm:col-span-2">
-          {editingUser ? (
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">Password</p>
-                <p className="text-xs text-muted-foreground">Forgot it? Set a new one for {editingUser.name}.</p>
-              </div>
-              <Button type="button" variant="outline" size="sm" leadingIcon="lock" onClick={() => setResetTarget(editingUser)}>
-                Reset password
-              </Button>
-            </div>
-          ) : (
-            <Input
-              label="Password"
-              required
-              leadingIcon="lock"
-              type="password"
-              autoComplete="new-password"
-              value={formData.password}
-              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              placeholder="Enter password (min 8 characters)"
-              helperText="At least 8 characters; not too common and not only numbers"
-              error={formErrors.password}
-            />
-          )}
-          </div>
         </form>
-      </Modal>
+      </Drawer>
 
       {/* Reset a staff member's password (the admin confirms with their own password) */}
       <ResetPasswordModal isOpen={Boolean(resetTarget)} onClose={() => setResetTarget(null)} user={resetTarget} />
