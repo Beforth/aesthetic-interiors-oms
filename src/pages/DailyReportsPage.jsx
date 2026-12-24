@@ -610,7 +610,7 @@ export function DailyReportsPage() {
       try {
         const picked = [];
         for (const file of Array.from(files)) {
-          const processed = await compressImage(file, 1400, 0.82);
+          const processed = await compressImage(file);
           picked.push({ id: `att-${Date.now()}-${picked.length}`, caption: '', ...processed });
         }
         const saved = await dsrService.addPhotos(targetEntry.id, picked, targetEntry);
@@ -628,7 +628,7 @@ export function DailyReportsPage() {
     try {
       const newAtts = [];
       for (const file of Array.from(files)) {
-        const processed = await compressImage(file, 1400, 0.82);
+        const processed = await compressImage(file);
         newAtts.push({
           id: `att-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
           name: processed.name,

@@ -37,16 +37,7 @@ function saveExpenses(expenses) {
   }
 }
 
-async function fetchRows(endpoint, fallback) {
-  try {
-    const rows = await apiClient.get(endpoint);
-    return Array.isArray(rows) && rows.length > 0 ? rows : fallback();
-  } catch {
-    return fallback();
-  }
-}
-
-// Salary advances used to live in ExpensesPage localStorage. Keep that data as the offline fallback.
+// Salary advances of the standalone (debug) mode.
 function getStoredAdvances(fallback = []) {
   try {
     const raw = localStorage.getItem(ADVANCES_STORAGE_KEY);
@@ -262,96 +253,36 @@ function toApiAdvance(data) {
   return body;
 }
 
+// Live mode shows and saves only what the server has: an empty list stays empty and a failed save is reported.
 const liveExpenseService = {
-  async getAllExpenses() {
-    return fetchRows(CLAIMS_URL, () => mockExpenseService.getAllExpenses());
-  },
+  getAllExpenses: () => apiClient.get(CLAIMS_URL),
+  getExpenseById: (id) => apiClient.get(`${CLAIMS_URL}${id}/`),
+  createExpense: (data) => apiClient.post(CLAIMS_URL, toApiExpense(data)),
+  updateExpense: (id, data) => apiClient.patch(`${CLAIMS_URL}${id}/`, toApiExpense(data)),
 
-  async getExpenseById(id) {
-    try {
-      return await apiClient.get(`${CLAIMS_URL}${id}/`);
-    } catch {
-      return mockExpenseService.getExpenseById(id);
-    }
-  },
-
-  // a failed save is reported to the form: it must not look saved
-  createExpense(data) {
-    return apiClient.post(CLAIMS_URL, toApiExpense(data));
-  },
-
-  async updateExpense(id, data) {
-    try {
-      return await apiClient.patch(`${CLAIMS_URL}${id}/`, toApiExpense(data));
-    } catch {
-      return mockExpenseService.updateExpense(id, data);
-    }
-  },
-
-  async updateExpenseStatus(id, newStatus, reviewerName = 'Admin') {
-    try {
-      return await apiClient.post(`${CLAIMS_URL}${id}/status/`, { status: newStatus, reviewerName });
-    } catch {
-      return mockExpenseService.updateExpenseStatus(id, newStatus, reviewerName);
-    }
-  },
+  updateExpenseStatus: (id, newStatus, reviewerName = 'Admin') =>
+    apiClient.post(`${CLAIMS_URL}${id}/status/`, { status: newStatus, reviewerName }),
 
   async deleteExpense(id) {
-    try {
-      await apiClient.delete(`${CLAIMS_URL}${id}/`);
-      return true;
-    } catch {
-      return mockExpenseService.deleteExpense(id);
-    }
+    await apiClient.delete(`${CLAIMS_URL}${id}/`);
+    return true;
   },
 
-  async getExpenseStats() {
-    try {
-      const summary = await apiClient.get(`${CLAIMS_URL}summary/`);
-      if (summary && typeof summary === 'object') return summary;
-      return mockExpenseService.getExpenseStats();
-    } catch {
-      return mockExpenseService.getExpenseStats();
-    }
-  },
+  getExpenseStats: () => apiClient.get(`${CLAIMS_URL}summary/`),
+  getAllSalaryAdvances: () => apiClient.get(ADVANCES_URL),
+  createSalaryAdvance: (data) => apiClient.post(ADVANCES_URL, toApiAdvance(data)),
 
-  async getAllSalaryAdvances(fallback = []) {
-    try {
-      const rows = await apiClient.get(ADVANCES_URL);
-      return Array.isArray(rows) && rows.length > 0 ? rows : getStoredAdvances(fallback);
-    } catch {
-      return getStoredAdvances(fallback);
-    }
-  },
+  updateSalaryAdvanceStatus: (id, newStatus, details = {}) =>
+    apiClient.post(`${ADVANCES_URL}${id}/status/`, {
+      status: newStatus,
+      reviewerName: details.reviewerName,
+      approvedAmount: details.approvedAmount,
+      approvalNote: details.approvalNote,
+    }),
 
-  async createSalaryAdvance(data, fallback = []) {
-    try {
-      return await apiClient.post(ADVANCES_URL, toApiAdvance(data));
-    } catch {
-      return mockExpenseService.createSalaryAdvance(data, fallback);
-    }
-  },
-
-  async updateSalaryAdvanceStatus(id, newStatus, details = {}, fallback = []) {
-    try {
-      return await apiClient.post(`${ADVANCES_URL}${id}/status/`, {
-        status: newStatus,
-        reviewerName: details.reviewerName,
-        approvedAmount: details.approvedAmount,
-        approvalNote: details.approvalNote,
-      });
-    } catch {
-      return mockExpenseService.updateSalaryAdvanceStatus(id, newStatus, details, fallback);
-    }
-  },
-
-  async deleteSalaryAdvance(id, fallback = []) {
-    try {
-      await apiClient.delete(`${ADVANCES_URL}${id}/`);
-      return true;
-    } catch {
-      return mockExpenseService.deleteSalaryAdvance(id, fallback);
-    }
+  async deleteSalaryAdvance(id) {
+    await apiClient.delete(`${ADVANCES_URL}${id}/`);
+    return true;
   },
 };
 

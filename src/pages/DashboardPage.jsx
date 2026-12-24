@@ -8,7 +8,6 @@ import { dashboardService } from '../services/dashboardService';
 import { formatCurrency } from '../utils/formatters';
 import { calculateProgress } from '../utils/progress';
 import { cn } from '../lib/utils';
-import { mockUsers } from '../data/users';
 
 import Icon from '../components/ui/Icon';
 import Button from '../components/ui/Button';
@@ -40,7 +39,7 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const [projects, setProjects] = useState([]);
   const [attendance, setAttendance] = useState([]);
-  const [users, setUsers] = useState(mockUsers);
+  const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isBirthdaysModalOpen, setIsBirthdaysModalOpen] = useState(false);

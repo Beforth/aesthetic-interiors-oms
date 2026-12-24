@@ -7,15 +7,11 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { numericOnChange } from '../utils/numberInput';
-import { mockPayslips } from '../data/leaves';
-import { mockUsers } from '../data/users';
 import { cn } from '../lib/utils';
 import { usePagination } from '../hooks/usePagination';
 import PayrollRunView from '../components/domain/PayrollRunView';
 import SalaryTemplateDrawer from '../components/domain/SalaryTemplateDrawer';
 import payrollService, {
-  initialCycles,
-  initialStructures,
   initialPayrollSettings,
 } from '../services/payrollService';
 
@@ -93,7 +89,11 @@ export function PayslipsPage() {
   const [activeSubTab, setActiveSubTab] = useState('cycles');
 
   // Payroll Global Settings (loaded through payrollService; the service owns the local fallback)
-  const [payrollSettings, setPayrollSettings] = useState(initialPayrollSettings);
+  const [payrollSettings, setPayrollSettings] = useState(() => ({
+    ...initialPayrollSettings,
+    // the real company details come from the server
+    companyName: '', companyAddress: '', pfNumber: '', esicNumber: '', panNumber: '',
+  }));
   const toastRef = useRef(toast);
 
   // Normalize period string for robust comparison (e.g. 'November, 2026' vs 'November 2026')
@@ -116,10 +116,10 @@ export function PayslipsPage() {
   const payrollYears = Array.from({ length: 7 }, (_, i) => new Date().getFullYear() - 2 + i);
 
   // State for Pay Cycles (with duplicate period prevention & deduplication)
-  const [cycles, setCycles] = useState(initialCycles);
+  const [cycles, setCycles] = useState([]);
 
   // State for Salary Structures (migration of old headings is handled in payrollService)
-  const [structures, setStructures] = useState(initialStructures);
+  const [structures, setStructures] = useState([]);
 
   const refreshCycles = async () => {
     const rows = await payrollService.getCycles();

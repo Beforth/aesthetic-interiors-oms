@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agencyService } from '../services/agencyService';
 import { TRADE_SKILLS_CATALOG, FITOUT_12_STAGES } from '../data/agencies';
-import { mockProjects } from '../data/projects';
+import { projectService } from '../services/projectService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { usePermission } from '../hooks/usePermission';
@@ -243,6 +243,11 @@ export function AgenciesPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [projectsModalAgency, setProjectsModalAgency] = useState(null);
+  const [projects, setProjects] = useState([]); // names and addresses for that list
+  useEffect(() => {
+    if (!projectsModalAgency) return;
+    projectService.getAllProjects().then((rows) => setProjects(rows || [])).catch(() => {});
+  }, [projectsModalAgency]);
   const [stagesModalAgency, setStagesModalAgency] = useState(null);
 
   const handleOpenProjects = (agency) => {
@@ -1555,7 +1560,7 @@ export function AgenciesPage() {
                       'Site Supervisor',
                       viewingAgency.contactPerson || viewingAgency.ownerName
                     )}
-                    {renderModalRow('City', viewingAgency.city || 'Bangalore')}
+                    {renderModalRow('City', viewingAgency.city || '—')}
                     {viewingAgency.pincode &&
                       renderModalRow(
                         'Pincode',
@@ -1806,8 +1811,8 @@ export function AgenciesPage() {
         >
           <div className="divide-y divide-border/70">
             {(projectsModalAgency.activeProjects || []).map((pId) => {
-              const proj = mockProjects.find((p) => String(p.id).toLowerCase() === String(pId).toLowerCase());
-              const address = proj?.siteAddress || `${proj?.name || pId}, Bengaluru`;
+              const proj = projects.find((p) => String(p.id).toLowerCase() === String(pId).toLowerCase());
+              const address = proj?.siteAddress || '';
               const name = proj?.name || `Project ${pId}`;
 
               return (

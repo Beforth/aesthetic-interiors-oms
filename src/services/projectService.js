@@ -3,6 +3,7 @@ import { stageService } from './stageService';
 import { apiClient, USER_KEY } from './apiClient';
 import { mockProjects } from '../data/projects';
 import { withBackend } from './serviceMode';
+import { compressFile, DRAWING_SIDE } from '../utils/dsr';
 import { applyStageChange } from '../utils/stagePayments';
 
 const STORAGE_KEY = 'osm_projects_v2';
@@ -528,7 +529,7 @@ const liveProjectService = {
   /** Uploads drawings, photos or PDFs to one stage and returns the whole project afterwards. */
   async addStageDocuments(projectId, stageId, files) {
     const form = new FormData();
-    Array.from(files || []).forEach((file) => form.append('files', file));
+    for (const file of Array.from(files || [])) form.append('files', await compressFile(file, DRAWING_SIDE));
     return apiClient.request(`${PROJECT_URL}${projectId}/stages/${stageId}/documents/`, { method: 'POST', body: form });
   },
 

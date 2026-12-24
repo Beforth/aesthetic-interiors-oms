@@ -89,7 +89,7 @@ export function ClientDetailPage() {
   const [newProjectData, setNewProjectData] = useState({
     name: '',
     siteAddress: '',
-    totalCost: '3500000',
+    totalCost: '',
     startDate: new Date().toISOString().split('T')[0],
     targetDate: '',
   });
@@ -204,8 +204,8 @@ export function ClientDetailPage() {
   const handleOpenAddProject = () => {
     setNewProjectData({
       name: `${client.name}'s Fit-out`,
-      siteAddress: client.address || 'Bengaluru, Karnataka',
-      totalCost: '3500000',
+      siteAddress: client.address || '',
+      totalCost: '',
       startDate: new Date().toISOString().split('T')[0],
       targetDate: '',
     });
@@ -462,7 +462,7 @@ export function ClientDetailPage() {
     },
     {
       label: 'Primary Site Address',
-      value: client.address || 'Bengaluru, Karnataka',
+      value: client.address || '—',
       fullWidth: true,
     },
     {

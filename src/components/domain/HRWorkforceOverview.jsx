@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useToast } from '../../context/ToastContext';
 import { Link } from 'react-router-dom';
 import Icon from '../ui/Icon';
@@ -21,98 +21,6 @@ export function HRWorkforceOverview({
   onDataRefresh,
 }) {
   const toast = useToast();
-
-  const defaultRecentEmployees = useMemo(
-    () => [
-      {
-        id: 'emp-1',
-        name: 'Rahul Chauhan',
-        department: 'Human Resources',
-        role: 'Recruiter',
-        joinedDate: '23 Jun 2026',
-        joinedOn: '2026-06-23',
-      },
-      {
-        id: 'emp-2',
-        name: 'Harsh Malhotra',
-        department: 'Finance & Accounts',
-        role: 'Accountant',
-        joinedDate: '05 Jun 2026',
-        joinedOn: '2026-06-05',
-      },
-      {
-        id: 'emp-3',
-        name: 'Divya Sharma',
-        department: 'Engineering',
-        role: 'Senior Software Engineer',
-        joinedDate: '09 Mar 2026',
-        joinedOn: '2026-03-09',
-      },
-      {
-        id: 'emp-4',
-        name: 'Pooja Malhotra',
-        department: 'Operations',
-        role: 'Operations Executive',
-        joinedDate: '11 Dec 2025',
-        joinedOn: '2025-12-11',
-      },
-      {
-        id: 'emp-5',
-        name: 'Vikram Sethi',
-        department: 'Site Execution',
-        role: 'Civil Site Engineer',
-        joinedDate: '28 Nov 2025',
-        joinedOn: '2025-11-28',
-      },
-      {
-        id: 'emp-6',
-        name: 'Ananya Roy',
-        department: 'Interior Design',
-        role: '3D Visualizer',
-        joinedDate: '15 Oct 2025',
-        joinedOn: '2025-10-15',
-      },
-    ],
-    []
-  );
-
-  const defaultLeaveApplications = useMemo(
-    () => [
-      {
-        id: 'leave-1',
-        name: 'Payal Verma',
-        leaveType: 'Paid Leave',
-        duration: '04 Aug - 04 Aug (1d)',
-        status: 'pending_hr',
-        statusLabel: 'Level 2 (HR)',
-      },
-      {
-        id: 'leave-2',
-        name: 'Demo Admin',
-        leaveType: 'Paid Leave',
-        duration: '08 Sep - 08 Sep (1d)',
-        status: 'rejected',
-        statusLabel: 'Rejected',
-      },
-      {
-        id: 'leave-3',
-        name: 'Aditya Chatterjee',
-        leaveType: 'Paid Leave',
-        duration: '19 Aug - 19 Aug (1d)',
-        status: 'rejected',
-        statusLabel: 'Rejected',
-      },
-      {
-        id: 'leave-4',
-        name: 'Aman Kulkarni',
-        leaveType: 'Paid Leave',
-        duration: '03 Aug - 04 Aug (2d)',
-        status: 'approved',
-        statusLabel: 'Approved',
-      },
-    ],
-    []
-  );
 
   const [employeesList, setEmployeesList] = useState([]);
   const [leavesList, setLeavesList] = useState([]);
@@ -140,28 +48,18 @@ export function HRWorkforceOverview({
           name: u.name,
           department: dept,
           role: u.title || (ROLE_LABELS[u.role] || u.role || 'Staff Member'),
-          joinedDate: u.joinedOn ? formatDate(u.joinedOn) : (u.joinedDate || 'Recent'),
-          joinedOn: u.joinedOn || '2026-10-20',
+          joinedDate: u.joinedOn ? formatDate(u.joinedOn) : (u.joinedDate || '—'),
+          joinedOn: u.joinedOn || '',
         };
       });
 
       // Sort newest joined employees first
       formatted.sort((a, b) => new Date(b.joinedOn || '1970-01-01') - new Date(a.joinedOn || '1970-01-01'));
 
-      // Ensure at least 6 rich items by appending default list if needed
-      const existingNames = new Set(formatted.map((e) => e.name.toLowerCase()));
-      const merged = [...formatted];
-      defaultRecentEmployees.forEach((d) => {
-        if (!existingNames.has(d.name.toLowerCase()) && merged.length < 6) {
-          merged.push(d);
-          existingNames.add(d.name.toLowerCase());
-        }
-      });
-
-      setEmployeesList(merged);
+      setEmployeesList(formatted);
     } catch (e) {
       console.error('Failed to load recent employees', e);
-      setEmployeesList(defaultRecentEmployees);
+      setEmployeesList([]);
     }
   };
 

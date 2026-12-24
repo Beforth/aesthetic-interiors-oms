@@ -8,6 +8,7 @@ import { userService } from '../services/userService';
 import { expenseService } from '../services/expenseService';
 import { projectService } from '../services/projectService';
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from '../data/expenses';
+import { isDebug } from '../config/env';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { cn } from '../lib/utils';
 import { usePagination } from '../hooks/usePagination';
@@ -307,7 +308,7 @@ export function ExpensesPage({ mode }) {
 
   const fetchAdvances = async () => {
     try {
-      const rows = await expenseService.getAllSalaryAdvances(initialSalaryAdvances);
+      const rows = await expenseService.getAllSalaryAdvances(isDebug() ? initialSalaryAdvances : []);
       setAdvances(Array.isArray(rows) ? rows : []);
     } catch (error) {
       console.error('Failed to load salary advances', error);
@@ -362,14 +363,14 @@ export function ExpensesPage({ mode }) {
   const handleRequestAdvance = async ({ title, amount, dateRequired, reason }) => {
     await expenseService.createSalaryAdvance(
       {
-        employee: currentUser?.name || 'Amit Deshmukh',
+        employee: currentUser?.name || '',
         employeeId: currentUser?.id || '',
         title,
         amount,
         dateRequired,
         reason,
       },
-      initialSalaryAdvances
+      isDebug() ? initialSalaryAdvances : []
     );
     await fetchAdvances();
     toast.success('Salary advance request submitted successfully!');

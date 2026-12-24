@@ -33,6 +33,7 @@ import { apiClient } from '../services/apiClient';
 import { attendanceService, parseTimeToMinutes } from '../services/attendanceService';
 import { projectService } from '../services/projectService';
 import { getLocalReportRows } from '../data/reportsData';
+import { isDebug } from '../config/env';
 
 const REPORT_CATEGORIES = [
   {
@@ -652,12 +653,7 @@ export function ReportsPage() {
       request = attendanceService.getAttendanceSummary({ month: selectedMonth, department: selectedDept });
     } else if (LIVE_REPORT_ENDPOINTS[activeReportId]) {
       const endpoint = LIVE_REPORT_ENDPOINTS[activeReportId];
-      request = apiClient
-        .get(endpoint)
-        .then((rows) => (Array.isArray(rows) && rows.length > 0 ? rows : getLocalReportRows(activeReportId)))
-        .catch(() => getLocalReportRows(activeReportId));
-    } else if (isLocalReport(activeReportId)) {
-      request = Promise.resolve(getLocalReportRows(activeReportId));
+      request = isDebug() ? Promise.resolve(getLocalReportRows(activeReportId)) : apiClient.get(endpoint);
     } else if (activeReportId === 'project-portfolio') {
       request = projectService.getAllProjects();
     } else if (activeReportId === 'project-collections' || activeReportId === 'client-receipts') {

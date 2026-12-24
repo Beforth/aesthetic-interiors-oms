@@ -6,6 +6,7 @@ import { userService } from '../services/userService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { ROLES } from '../config/roles';
+import { isDebug } from '../config/env';
 import { formatDate } from '../utils/formatters';
 import { validateRequired } from '../utils/validators';
 import { cn } from '../lib/utils';
@@ -454,7 +455,7 @@ export function TasksPage() {
         title: formData.title.trim(),
         description: formData.description.trim(),
         projectId: formData.projectId,
-        projectName: targetProj?.name || 'Interior Site Fit-Out',
+        projectName: targetProj?.name || '',
         type: formData.type,
         priority: formData.priority || 'medium',
         dueDate: finalDueDate,
@@ -610,13 +611,13 @@ export function TasksPage() {
       return;
     }
     try {
-      await taskService.attachPhoto(photoTargetTask.id, selectedImagePreview);
+      await taskService.attachPhoto(photoTargetTask.id, isDebug() ? selectedImagePreview : selectedImageFile);
       toast.success('Inspection photo uploaded and attached to task');
       setPhotoTargetTask(null);
       handleClearSelectedImage();
       loadData();
     } catch (err) {
-      toast.error('Failed to attach photo');
+      toast.error(err?.errors?.file?.[0] || err?.message || 'Failed to attach photo');
     }
   };
 

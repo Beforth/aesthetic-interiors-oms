@@ -1,6 +1,7 @@
 import { apiClient } from './apiClient';
 import { mockTasks } from '../data/tasks';
 import { withBackend } from './serviceMode';
+import { compressFile } from '../utils/dsr';
 
 const STORAGE_KEY = 'osm_tasks_store_v2';
 
@@ -140,56 +141,28 @@ function toApiTask(data) {
 /** Mock status names the old page used map onto the three the API has. */
 const toApiStatus = (status) => ({ pending: 'todo', 'to do': 'todo', completed: 'done' }[status] || status);
 
+// Live mode shows and saves only what the server has: an empty list stays empty and a failed save is reported.
 const liveTaskService = {
-  async getAllTasks() {
-    try {
-      return await apiClient.getAll(TASK_URL);
-    } catch (err) {
-      console.warn('Backend tasks endpoint failed, falling back to local tasks store:', err);
-      return mockTaskService.getAllTasks();
-    }
+  getAllTasks: () => apiClient.getAll(TASK_URL),
+  createTask: (taskData) => apiClient.post(TASK_URL, toApiTask(taskData)),
+  updateTaskStatus: (id, newStatus) => apiClient.patch(`${TASK_URL}${id}/`, { status: toApiStatus(newStatus) }),
+
+  updateTask(id, updateData) {
+    const body = toApiTask(updateData);
+    if (body.status) body.status = toApiStatus(body.status);
+    return apiClient.patch(`${TASK_URL}${id}/`, body);
   },
 
-  async createTask(taskData) {
-    return await apiClient.post(TASK_URL, toApiTask(taskData));
-  },
-
-  async updateTaskStatus(id, newStatus) {
-    try {
-      return await apiClient.patch(`${TASK_URL}${id}/`, { status: toApiStatus(newStatus) });
-    } catch (err) {
-      console.warn('Backend updateTaskStatus failed, updating locally in store:', err);
-      return mockTaskService.updateTaskStatus(id, newStatus);
-    }
-  },
-
-  async updateTask(id, updateData) {
-    try {
-      const body = toApiTask(updateData);
-      if (body.status) body.status = toApiStatus(body.status);
-      return await apiClient.patch(`${TASK_URL}${id}/`, body);
-    } catch (err) {
-      console.warn('Backend updateTask failed, updating locally in store:', err);
-      return mockTaskService.updateTask(id, updateData);
-    }
-  },
-
-  async attachPhoto(id, photoUrl) {
-    try {
-      return await apiClient.post(`${TASK_URL}${id}/photos/`, { url: photoUrl });
-    } catch (err) {
-      console.warn('Backend attachPhoto failed, attaching locally in store:', err);
-      return mockTaskService.attachPhoto(id, photoUrl);
-    }
+  /** Sends the picture itself; `photo` is the File chosen on the device. */
+  async attachPhoto(id, photo) {
+    const form = new FormData();
+    form.append('file', await compressFile(photo));
+    return apiClient.request(`${TASK_URL}${id}/photos/`, { method: 'POST', body: form });
   },
 
   async deleteTask(id) {
-    try {
-      await apiClient.delete(`${TASK_URL}${id}/`);
-    } catch (err) {
-      console.warn('Backend deleteTask failed, deleting locally in store:', err);
-    }
-    return mockTaskService.deleteTask(id);
+    await apiClient.delete(`${TASK_URL}${id}/`);
+    return true;
   },
 };
 

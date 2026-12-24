@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { leaveService } from '../services/leaveService';
+import { apiClient } from '../services/apiClient';
+import { isDebug } from '../config/env';
 import { formatDate } from '../utils/formatters';
 import { cn } from '../lib/utils';
 import Pagination from '../components/ui/Pagination';
@@ -37,6 +39,10 @@ import SearchInput from '../components/ui/SearchInput';
 import MobileFilters from '../components/ui/MobileFilters';
 import Textarea from '../components/ui/Textarea';
 import FormDraft, { clearDraft, useDraftOpener } from '../components/domain/FormDraft';
+
+const DEBUG_LEAVE_TYPES = ['Privileged Leave', 'Casual Leave', 'Medical Leave'];
+const today = () => new Date().toISOString().split('T')[0];
+const emptyApplication = () => ({ leaveType: '', startDate: today(), endDate: today(), reason: '' });
 
 /** "12 Dec 2026" or "12 Dec 2026 – 14 Dec 2026". */
 function leaveDatesText(item) {
@@ -96,14 +102,27 @@ export function LeaveRequestsPage() {
   // Apply Modal State
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   useDraftOpener('leave-apply', 'Leave request', () => setIsApplyModalOpen(true));
-  const [applyForm, setApplyForm] = useState({
-    employeeName: 'Amit Deshmukh',
-    department: 'Interior Design',
-    leaveType: 'Privileged Leave',
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date().toISOString().split('T')[0],
-    reason: '',
-  });
+  const [applyForm, setApplyForm] = useState(emptyApplication);
+  // the leave types set up by the admin
+  const [leaveTypes, setLeaveTypes] = useState(isDebug() ? DEBUG_LEAVE_TYPES : []);
+  useEffect(() => {
+    if (isDebug()) return undefined;
+    let alive = true;
+    apiClient
+      .get('/leave/types/')
+      .then((rows) => alive && setLeaveTypes(Array.isArray(rows) ? rows : []))
+      .catch(() => alive && toast.error('Could not load the leave types'));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // the first type until another is chosen; a saved draft may name a type that no longer exists
+  const applyType = leaveTypes.includes(applyForm.leaveType) ? applyForm.leaveType : leaveTypes[0] || '';
+  // the filter also lists types that older requests carry
+  const filterTypes = useMemo(
+    () => [...new Set([...leaveTypes, ...requests.map((r) => r.leaveType).filter(Boolean)])],
+    [leaveTypes, requests]
+  );
   const [preview, setPreview] = useState(null); // days counted, and how many are paid
 
   useEffect(() => {
@@ -249,6 +268,10 @@ export function LeaveRequestsPage() {
       toast.error('Start date is required');
       return;
     }
+    if (!applyType) {
+      toast.error('Choose a leave type');
+      return;
+    }
 
     const start = new Date(applyForm.startDate);
     const end = new Date(applyForm.endDate || applyForm.startDate);
@@ -262,6 +285,10 @@ export function LeaveRequestsPage() {
     try {
       await leaveService.applyLeave({
         ...applyForm,
+        leaveType: applyType,
+        employeeId: currentUser?.id,
+        employeeName: currentUser?.name,
+        department: currentUser?.department,
         durationDays: diffDays,
       });
     } catch (err) {
@@ -270,16 +297,9 @@ export function LeaveRequestsPage() {
     }
 
     clearDraft('leave-apply');
-    toast.success(`Leave application submitted successfully for ${applyForm.employeeName}`);
+    toast.success('Leave application submitted');
     setIsApplyModalOpen(false);
-    setApplyForm({
-      employeeName: 'Amit Deshmukh',
-      department: 'Interior Design',
-      leaveType: 'Privileged Leave',
-      startDate: new Date().toISOString().split('T')[0],
-      endDate: new Date().toISOString().split('T')[0],
-      reason: '',
-    });
+    setApplyForm(emptyApplication());
   };
 
   return (
@@ -342,10 +362,9 @@ export function LeaveRequestsPage() {
             className="w-full lg:w-auto min-w-[7rem]"
           >
             <option value="ALL">All Types</option>
-            <option value="Privileged Leave">Privileged Leave</option>
-            <option value="Medical Leave">Medical Leave</option>
-            <option value="Casual Leave">Casual Leave</option>
-            <option value="Leave Without Pay">Leave Without Pay</option>
+            {filterTypes.map((type) => (
+              <option key={type} value={type}>{type}</option>
+            ))}
           </SelectField>
         </div>
 
@@ -689,32 +708,12 @@ export function LeaveRequestsPage() {
               data={applyForm}
               onRestore={(saved) => setApplyForm((prev) => ({ ...prev, ...saved }))}
             />
-            {/* Employee Selection */}
+            {/* Leave is always asked for by the signed-in person; the server accepts nobody else */}
             <div className="space-y-1.5">
-              <label className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                Employee Name <span className="text-destructive">*</span>
-              </label>
-              <SelectField
-                value={applyForm.employeeName}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  let dept = 'Operations';
-                  if (val === 'Amit Deshmukh') dept = 'Interior Design';
-                  if (val === 'nilesh') dept = 'Execution';
-                  if (val === 'Vikas Jadhav') dept = 'Site Supervision';
-                  if (val === 'Rohit Kumar') dept = 'Management';
-                  if (val === 'Neha Kulkarni') dept = 'Operations';
-                  setApplyForm({ ...applyForm, employeeName: val, department: dept });
-                }}
-                className="w-full"
-              >
-                <option value="Amit Deshmukh">Amit Deshmukh (Interior Design)</option>
-                <option value="nilesh">nilesh (Execution)</option>
-                <option value="Vikas Jadhav">Vikas Jadhav (Site Supervision)</option>
-                <option value="Rohit Kumar">Rohit Kumar (Owner)</option>
-                <option value="Neha Kulkarni">Neha Kulkarni (Operations)</option>
-                <option value="Suresh Gaikwad">Suresh Gaikwad (Employee)</option>
-              </SelectField>
+              <span className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                Employee Name
+              </span>
+              <p className="text-sm font-semibold text-foreground">{currentUser?.name || '—'}</p>
             </div>
 
             {/* Leave Type */}
@@ -723,14 +722,13 @@ export function LeaveRequestsPage() {
                 Leave Type <span className="text-destructive">*</span>
               </label>
               <SelectField
-                value={applyForm.leaveType}
+                value={applyType}
                 onChange={(e) => setApplyForm({ ...applyForm, leaveType: e.target.value })}
                 className="w-full"
               >
-                <option value="Privileged Leave">Privileged Leave</option>
-                <option value="Medical Leave">Medical Leave</option>
-                <option value="Casual Leave">Casual Leave</option>
-                <option value="Leave Without Pay">Leave Without Pay (LWP)</option>
+                {leaveTypes.map((type) => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
               </SelectField>
             </div>
 
@@ -769,8 +767,8 @@ export function LeaveRequestsPage() {
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     ['Total Days', preview.days],
-                    ['Paid', applyForm.leaveType === 'Leave Without Pay' ? 0 : preview.paidDays],
-                    ['Without Pay', applyForm.leaveType === 'Leave Without Pay' ? preview.days : preview.lwpDays],
+                    ['Paid', applyType === 'Leave Without Pay' ? 0 : preview.paidDays],
+                    ['Without Pay', applyType === 'Leave Without Pay' ? preview.days : preview.lwpDays],
                   ].map(([label, value]) => (
                     <div key={label}>
                       <span className="text-muted-foreground block text-[10px] uppercase font-bold">{label}</span>
